@@ -41,6 +41,9 @@ export class RequestBroker extends Context.Tag('sync/RequestBroker')<
       kind: RequestKind,
       cost: number
     ) => Effect.Effect<void>
+    // Forgets the pause and the per-minute spend. Called when the account
+    // changes, since both belonged to the previous account's token.
+    readonly reset: Effect.Effect<void>
     // Runs the effect while holding one of the concurrent request slots.
     // Waiting for a pause or for the per-minute budget happens before the
     // slot is taken, so a waiting request never blocks other requests.
@@ -131,6 +134,12 @@ export const makeRequestBrokerLayer = (
             : Ref.update(windowRef(kind), (entries) =>
                 trimWindow([...entries, { timestamp: Date.now(), cost }])
               ),
+
+        reset: Effect.all([
+          Ref.set(graphqlWindow, []),
+          Ref.set(pausedUntilRef, 0),
+          Ref.set(restWindow, [])
+        ]).pipe(Effect.asVoid),
 
         withSlot: (kind, effect, priority = 'background') => {
           const withPermit = semaphore.withPermits(1)(effect)

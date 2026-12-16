@@ -169,4 +169,27 @@ describe('RequestBroker', () => {
 
     expect(result).toEqual(60_000)
   })
+
+  it('forgets the pause on reset so the next account is not held back', async () => {
+    const program = Effect.gen(function* () {
+      const broker = yield* RequestBroker
+
+      yield* broker.pauseUntil(60_000)
+      yield* broker.reset
+
+      const pausedUntil = yield* broker.pausedUntil
+      const value = yield* broker.withSlot('rest', Effect.succeed('sent'))
+
+      return { pausedUntil, value }
+    })
+
+    const result = await Effect.runPromise(
+      program.pipe(
+        Effect.provide(RequestBrokerLive),
+        Effect.provide(TestContext.TestContext)
+      )
+    )
+
+    expect(result).toEqual({ pausedUntil: null, value: 'sent' })
+  })
 })
