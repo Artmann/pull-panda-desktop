@@ -1,7 +1,7 @@
 import { Effect, Option } from 'effect'
 import { and, eq, isNull } from 'drizzle-orm'
 
-import { checks, type NewCheck } from '../../database/schema'
+import { checks, type Check, type NewCheck } from '../../database/schema'
 import { SyncDetailFailedError, type SyncError } from '../errors'
 import {
   CheckRunsResponseSchema,
@@ -110,6 +110,28 @@ const resolveCommitSha = (
     return sha
   })
 
+// Re-runs of a check share its suite (one suite per workflow run or app), so
+// they collapse to the newest run. Checks that only share a name, such as a
+// `build` job in two different workflows, stay separate.
+const checkGroupKey = (check: Check): string =>
+  [
+    check.commitSha,
+    check.checkSuiteId ?? check.suiteName ?? '',
+    check.name
+  ].join('::')
+
+const durationInSecondsOf = (checkRun: CheckRun): number | null => {
+  if (!checkRun.started_at || !checkRun.completed_at) {
+    return null
+  }
+
+  return Math.round(
+    (new Date(checkRun.completed_at).getTime() -
+      new Date(checkRun.started_at).getTime()) /
+      1000
+  )
+}
+
 const buildCheck = (
   checkRun: CheckRun,
   existingId: string | undefined,
@@ -117,15 +139,6 @@ const buildCheck = (
   commitSha: string,
   now: string
 ): NewCheck => {
-  const durationInSeconds =
-    checkRun.started_at && checkRun.completed_at
-      ? Math.round(
-          (new Date(checkRun.completed_at).getTime() -
-            new Date(checkRun.started_at).getTime()) /
-            1000
-        )
-      : null
-
   return {
     id: existingId ?? generateId(),
     gitHubId: String(checkRun.id),
@@ -134,8 +147,9 @@ const buildCheck = (
     state: checkRun.status,
     conclusion: checkRun.conclusion,
     commitSha,
+    checkSuiteId: checkRun.check_suite?.id ?? null,
     suiteName: checkRun.app?.name ?? null,
-    durationInSeconds,
+    durationInSeconds: durationInSecondsOf(checkRun),
     detailsUrl: checkRun.details_url,
     message: checkRun.output?.summary ?? null,
     url: checkRun.details_url,
@@ -224,7 +238,7 @@ export const syncChecks = (
       const keepByGroup = new Map<string, (typeof activeChecks)[number]>()
 
       for (const check of activeChecks) {
-        const groupKey = `${check.commitSha}::${check.name}`
+        const groupKey = checkGroupKey(check)
         const incumbent = keepByGroup.get(groupKey)
 
         if (!incumbent) {

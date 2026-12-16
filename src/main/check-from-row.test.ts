@@ -5,6 +5,7 @@ import { checkFromRow } from './check-from-row'
 describe('checkFromRow', () => {
   it('maps a check row and drops the deletedAt column', () => {
     const check = checkFromRow({
+      checkSuiteId: 7,
       commitSha: 'abc123',
       conclusion: 'success',
       deletedAt: null,

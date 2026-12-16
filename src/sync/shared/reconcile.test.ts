@@ -1,13 +1,10 @@
-import { createRequire } from 'node:module'
-import path from 'node:path'
-
 import { eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/sql-js'
-import { migrate } from 'drizzle-orm/sql-js/migrator'
-import initSqlJs from 'sql.js'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import * as schema from '../../database/schema'
+import {
+  makeInMemoryDatabase,
+  type InMemoryDatabase
+} from '../../database/__test-helpers__/in-memory-database'
 import {
   commits,
   reviews,
@@ -16,23 +13,7 @@ import {
 } from '../../database/schema'
 import { reconcileBySoftDelete } from './reconcile'
 
-type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
-
-const require = createRequire(import.meta.url)
-
-async function makeInMemoryDatabase(): Promise<DrizzleDb> {
-  const sqlJsMain = require.resolve('sql.js')
-  const wasmPath = path.join(path.dirname(sqlJsMain), 'sql-wasm.wasm')
-  const SQL = await initSqlJs({ locateFile: () => wasmPath })
-
-  const database = drizzle(new SQL.Database(), { schema })
-
-  migrate(database, {
-    migrationsFolder: path.join(process.cwd(), 'drizzle')
-  })
-
-  return database
-}
+type DrizzleDb = InMemoryDatabase
 
 const buildCommit = (
   sha: string,
@@ -173,5 +154,37 @@ describe('reconcileBySoftDelete', () => {
       .get()
 
     expect(review?.deletedAt).toEqual(null)
+  })
+
+  it('revives a soft-deleted row instead of inserting a second one', () => {
+    // Fresh ids differ per sync, like `generateId` in the real sync code.
+    const reconcileWithFreshIds = (shas: ReadonlyArray<string>, now: string) =>
+      reconcileBySoftDelete(database, commits, {
+        scope: [eq(commits.pullRequestId, 'PR_1')],
+        items: shas,
+        keyOfItem: (sha) => sha,
+        keyOfRow: (row) => row.gitHubId,
+        build: (sha, existingId) =>
+          buildCommit(sha, existingId ?? `generated-at-${now}`, now),
+        now
+      })
+
+    reconcileWithFreshIds(['sha-a'], '2026-01-01T00:00:00.000Z')
+    reconcileWithFreshIds([], '2026-02-02T00:00:00.000Z')
+    reconcileWithFreshIds(['sha-a'], '2026-03-03T00:00:00.000Z')
+
+    const rows = database
+      .select()
+      .from(commits)
+      .where(eq(commits.gitHubId, 'sha-a'))
+      .all()
+
+    expect(rows).toEqual([
+      buildCommit(
+        'sha-a',
+        'generated-at-2026-01-01T00:00:00.000Z',
+        '2026-03-03T00:00:00.000Z'
+      )
+    ])
   })
 })
