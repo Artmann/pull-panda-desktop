@@ -2,21 +2,75 @@
  * @vitest-environment jsdom
  */
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatPauseEnd, SyncStatusIndicator } from './SyncStatusIndicator'
 
+const now = Date.UTC(2026, 11, 16, 12, 0)
+const fiveMinutesAgo = now - 5 * 60_000
+
 describe('SyncStatusIndicator', () => {
-  it('shows the synchronized state without a retry action', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows when it last synced, without a retry action', () => {
     render(
       <SyncStatusIndicator
         onRetry={vi.fn()}
-        status={{ kind: 'idle', lastSyncedAt: 1000 }}
+        status={{ kind: 'idle', lastSyncedAt: fiveMinutesAgo }}
       />
     )
 
-    expect(screen.getByText('Synchronized · pull requests')).toBeTruthy()
+    expect(screen.getByText('Synced 5min ago')).toBeTruthy()
     expect(screen.queryByRole('button')).toEqual(null)
+  })
+
+  it('keeps the last sync time while a background sync runs', () => {
+    render(
+      <SyncStatusIndicator
+        onRetry={vi.fn()}
+        status={{ kind: 'syncing', lastSyncedAt: now - 30_000 }}
+      />
+    )
+
+    expect(screen.getByText('Synced just now')).toBeTruthy()
+  })
+
+  it('shows that the first sync is under way', () => {
+    render(
+      <SyncStatusIndicator
+        onRetry={vi.fn()}
+        status={{ kind: 'syncing', lastSyncedAt: null }}
+      />
+    )
+
+    expect(screen.getByText('Syncing pull requests…')).toBeTruthy()
+  })
+
+  it('shows how stale the data is when syncing fails', () => {
+    render(
+      <SyncStatusIndicator
+        onRetry={vi.fn()}
+        status={{
+          kind: 'error',
+          lastSyncedAt: fiveMinutesAgo,
+          message: "Can't reach GitHub.",
+          since: now
+        }}
+      />
+    )
+
+    expect(
+      screen.getByText(
+        "Sync failed · Can't reach GitHub. · last synced 5min ago"
+      )
+    ).toBeTruthy()
   })
 
   it('shows the failure message and retries on click', () => {
@@ -25,7 +79,12 @@ describe('SyncStatusIndicator', () => {
     render(
       <SyncStatusIndicator
         onRetry={onRetry}
-        status={{ kind: 'error', message: 'GitHub denied access.', since: 0 }}
+        status={{
+          kind: 'error',
+          lastSyncedAt: null,
+          message: 'GitHub denied access.',
+          since: 0
+        }}
       />
     )
 

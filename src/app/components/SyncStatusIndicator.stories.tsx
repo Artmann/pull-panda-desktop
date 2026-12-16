@@ -4,7 +4,9 @@ import type { SyncStatus } from '@/types/sync-status'
 
 import { SyncStatusIndicator } from './SyncStatusIndicator'
 
-const synchronized: SyncStatus = { kind: 'idle', lastSyncedAt: null }
+const threeMinutesAgo = Date.now() - 3 * 60_000
+
+const synchronized: SyncStatus = { kind: 'idle', lastSyncedAt: threeMinutesAgo }
 
 const meta = {
   title: 'Components/SyncStatusIndicator',
@@ -30,12 +32,19 @@ type Story = StoryObj<typeof meta>
 
 export const Synchronized: Story = {}
 
-export const Syncing: Story = { args: { status: { kind: 'syncing' } } }
+export const SyncingInBackground: Story = {
+  args: { status: { kind: 'syncing', lastSyncedAt: threeMinutesAgo } }
+}
+
+export const FirstSync: Story = {
+  args: { status: { kind: 'syncing', lastSyncedAt: null } }
+}
 
 export const Failing: Story = {
   args: {
     status: {
       kind: 'error',
+      lastSyncedAt: threeMinutesAgo,
       message: "Can't reach GitHub. Check your internet connection.",
       since: Date.UTC(2026, 0, 1, 9, 30)
     }
