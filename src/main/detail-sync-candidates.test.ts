@@ -32,11 +32,7 @@ describe('loadDetailSyncCandidates', () => {
       ])
       .run()
 
-    const candidates = loadDetailSyncCandidates(
-      database,
-      new Set(),
-      false
-    )
+    const candidates = loadDetailSyncCandidates(database, new Set(), false)
 
     expect(candidates).toEqual([
       {

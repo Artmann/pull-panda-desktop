@@ -83,7 +83,10 @@ describe('createNodeRequestHandler', () => {
       async (request) => new Response(`got ${await request.text()}`)
     )
 
-    expect(await post(port, 'hello')).toEqual({ body: 'got hello', status: 200 })
+    expect(await post(port, 'hello')).toEqual({
+      body: 'got hello',
+      status: 200
+    })
   })
 
   it('answers a request whose body is over the limit with 413', async () => {
@@ -95,7 +98,9 @@ describe('createNodeRequestHandler', () => {
     expect({ calls: fetch.mock.calls.length, response }).toEqual({
       calls: 0,
       response: {
-        body: JSON.stringify({ error: { message: 'Request body is too large' } }),
+        body: JSON.stringify({
+          error: { message: 'Request body is too large' }
+        }),
         status: 413
       }
     })

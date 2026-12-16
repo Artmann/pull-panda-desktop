@@ -301,7 +301,10 @@ describe('MergeDrawer', () => {
 describe('MergeDrawer merge options errors', () => {
   it('shows why merge options failed and retries on request', async () => {
     const onRetryMergeOptions = vi.fn()
-    const store = await renderDrawer({ mergeOptions: null, onRetryMergeOptions })
+    const store = await renderDrawer({
+      mergeOptions: null,
+      onRetryMergeOptions
+    })
 
     await act(async () => {
       store.dispatch(
@@ -396,7 +399,9 @@ describe('MergeDrawer auto-merge and merge queue', () => {
     )
 
     expect(mockDisableAutoMerge).toHaveBeenCalledWith('pr-1')
-    expect(selectMergeOptions(store.getState(), 'pr-1')).toEqual(autoMergeOptions)
+    expect(selectMergeOptions(store.getState(), 'pr-1')).toEqual(
+      autoMergeOptions
+    )
   })
 
   it('adds a ready pull request to the merge queue instead of merging it', async () => {

@@ -87,7 +87,10 @@ function declaredLength(request: IncomingMessage): number | null {
   return Number.isFinite(length) ? length : null
 }
 
-function toFetchRequest(request: IncomingMessage, body: Buffer | null): Request {
+function toFetchRequest(
+  request: IncomingMessage,
+  body: Buffer | null
+): Request {
   const headers = new Headers()
 
   for (const [key, value] of Object.entries(request.headers)) {

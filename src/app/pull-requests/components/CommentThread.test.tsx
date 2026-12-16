@@ -62,12 +62,10 @@ const mockUser = {
 }
 
 vi.stubGlobal('electron', {
-  getApiConnection: vi
-    .fn()
-    .mockResolvedValue({
-      baseUrl: 'http://127.0.0.1:3000',
-      secret: 'test-secret'
-    })
+  getApiConnection: vi.fn().mockResolvedValue({
+    baseUrl: 'http://127.0.0.1:3000',
+    secret: 'test-secret'
+  })
 })
 
 vi.stubGlobal('auth', {
@@ -183,7 +181,9 @@ function renderWithProviders(
 describe('CommentReply', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(createComment).mockResolvedValue(createMockComment({ id: 'comment-999' }))
+    vi.mocked(createComment).mockResolvedValue(
+      createMockComment({ id: 'comment-999' })
+    )
   })
 
   it('should include reviewCommentId when replying to a review comment', async () => {
