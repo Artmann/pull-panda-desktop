@@ -16,6 +16,7 @@ import {
   TooltipContent,
   TooltipTrigger
 } from '@/app/components/ui/tooltip'
+import { useMinuteClock } from '@/app/lib/minute-clock'
 import { cn } from '@/app/lib/utils'
 
 import type { SidebarRow } from './sidebar-data'
@@ -182,6 +183,9 @@ function RowTrailing({
   hotkey?: number
   updatedAt: string
 }): ReactElement {
+  // Re-renders once a minute so "5min ago" doesn't go stale.
+  useMinuteClock()
+
   return (
     <span className="relative ml-auto shrink-0">
       <span
