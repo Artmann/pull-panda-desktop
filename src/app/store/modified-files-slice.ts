@@ -10,7 +10,7 @@ export type ModifiedFilesState = PullRequestItemsState<ModifiedFile>
 const modifiedFilesSlice = createPullRequestItemsSlice<
   ModifiedFile,
   'modifiedFiles'
->('modifiedFiles')
+>('modifiedFiles', (snapshot) => snapshot.files)
 
 export const modifiedFilesActions = modifiedFilesSlice.actions
 export default modifiedFilesSlice.reducer

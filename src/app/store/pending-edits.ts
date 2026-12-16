@@ -3,8 +3,13 @@ import {
   pendingEntities,
   pendingFieldsOf
 } from '@/app/lib/mutations/pending-fields'
-import type { ResourceUpdatedEvent } from '@/types/ipc-events'
+import type { PendingReview } from '@/main/bootstrap'
+import type {
+  PullRequestSnapshot,
+  ResourceUpdatedEvent
+} from '@/types/ipc-events'
 import type { PullRequest } from '@/types/pull-request'
+import type { Comment, ReviewThread } from '@/types/pull-request-details'
 
 import type { RootState } from '.'
 
@@ -31,32 +36,24 @@ export function keepPendingEdits(
 ): ResourceUpdatedEvent {
   switch (event.type) {
     case 'comments':
-      return {
-        ...event,
-        data: event.data.map((comment) =>
-          keepPendingRecord(pendingEntities.comment(comment.id), comment, () =>
-            state.comments.items.find((item) => item.id === comment.id)
-          )
-        )
-      }
+      return { ...event, data: keepPendingComments(event.data, state) }
 
     case 'pending-review':
-      if (
-        pendingFieldsOf(pendingEntities.pendingReview(event.pullRequestId))
-          .length === 0
-      ) {
-        return event
-      }
-
       return {
         ...event,
-        data: state.pendingReviews[event.pullRequestId] ?? null
+        data: keepPendingReview(event.pullRequestId, event.data, state)
       }
 
     case 'pull-request':
       return {
         ...event,
         data: keepPendingPullRequest(event.data, state)
+      }
+
+    case 'pull-request-snapshot':
+      return {
+        ...event,
+        data: keepPendingSnapshot(event.pullRequestId, event.data, state)
       }
 
     case 'pull-requests':
@@ -68,23 +65,74 @@ export function keepPendingEdits(
       }
 
     case 'review-threads':
-      return {
-        ...event,
-        data: event.data.map((thread) =>
-          keepPendingRecord(
-            pendingEntities.reviewThread(thread.gitHubId),
-            thread,
-            () =>
-              state.reviewThreads.items.find(
-                (item) => item.gitHubId === thread.gitHubId
-              )
-          )
-        )
-      }
+      return { ...event, data: keepPendingThreads(event.data, state) }
 
     default:
       return event
   }
+}
+
+function keepPendingComments(comments: Comment[], state: RootState): Comment[] {
+  return comments.map((comment) =>
+    keepPendingRecord(pendingEntities.comment(comment.id), comment, () =>
+      state.comments.items.find((item) => item.id === comment.id)
+    )
+  )
+}
+
+// A pending review with a field still saving keeps the local copy whole.
+function keepPendingReview(
+  pullRequestId: string,
+  review: PendingReview | null,
+  state: RootState
+): PendingReview | null {
+  if (
+    pendingFieldsOf(pendingEntities.pendingReview(pullRequestId)).length === 0
+  ) {
+    return review
+  }
+
+  return state.pendingReviews[pullRequestId] ?? null
+}
+
+function keepPendingSnapshot(
+  pullRequestId: string,
+  snapshot: PullRequestSnapshot,
+  state: RootState
+): PullRequestSnapshot {
+  return {
+    ...snapshot,
+    comments: keepPendingComments(snapshot.comments, state),
+    ...(snapshot.pendingReview === undefined
+      ? {}
+      : {
+          pendingReview: keepPendingReview(
+            pullRequestId,
+            snapshot.pendingReview,
+            state
+          )
+        }),
+    pullRequest:
+      snapshot.pullRequest &&
+      keepPendingPullRequest(snapshot.pullRequest, state),
+    reviewThreads: keepPendingThreads(snapshot.reviewThreads, state)
+  }
+}
+
+function keepPendingThreads(
+  threads: ReviewThread[],
+  state: RootState
+): ReviewThread[] {
+  return threads.map((thread) =>
+    keepPendingRecord(
+      pendingEntities.reviewThread(thread.gitHubId),
+      thread,
+      () =>
+        state.reviewThreads.items.find(
+          (item) => item.gitHubId === thread.gitHubId
+        )
+    )
+  )
 }
 
 function keepPendingPullRequest(

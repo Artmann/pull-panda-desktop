@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PendingReview } from '@/main/bootstrap'
+import type { PullRequestSnapshot } from '@/types/ipc-events'
 import type { PullRequest } from '@/types/pull-request'
 
 import { checksActions } from '@/app/store/checks-slice'
@@ -8,6 +9,7 @@ import { commentsActions } from '@/app/store/comments-slice'
 import { commitsActions } from '@/app/store/commits-slice'
 import { modifiedFilesActions } from '@/app/store/modified-files-slice'
 import { pendingReviewsActions } from '@/app/store/pending-reviews-slice'
+import { pullRequestSnapshotReceived } from '@/app/store/pull-request-snapshot-received'
 import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import { reactionsActions } from '@/app/store/reactions-slice'
 import { reviewsActions } from '@/app/store/reviews-slice'
@@ -68,6 +70,29 @@ function createPendingReview(): PendingReview {
 }
 
 describe('resourceEventToAction', () => {
+  it('maps a pull request snapshot to one pullRequestSnapshotReceived action', () => {
+    const snapshot: PullRequestSnapshot = {
+      checks: [],
+      comments: [],
+      commits: [],
+      files: [],
+      pullRequest: createPullRequest(),
+      reactions: [],
+      reviews: [],
+      reviewThreads: []
+    }
+
+    const action = resourceEventToAction({
+      data: snapshot,
+      pullRequestId: 'pr-1',
+      type: 'pull-request-snapshot'
+    })
+
+    expect(action).toEqual(
+      pullRequestSnapshotReceived({ pullRequestId: 'pr-1', snapshot })
+    )
+  })
+
   it('maps a checks event to checksActions.setForPullRequest', () => {
     const action = resourceEventToAction({
       data: [],

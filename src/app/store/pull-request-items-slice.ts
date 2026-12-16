@@ -1,5 +1,8 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
+import type { PullRequestSnapshot } from '@/types/ipc-events'
+
+import { pullRequestSnapshotReceived } from './pull-request-snapshot-received'
 import { baseOf, replaceForPullRequest } from './reuse-unchanged'
 
 export interface PullRequestItemsState<Item> {
@@ -9,12 +12,24 @@ export interface PullRequestItemsState<Item> {
 // Builds a slice that holds a flat list of items belonging to pull requests
 // (checks, commits, reviews, ...). `setForPullRequest` replaces the items of a
 // single pull request while leaving the others untouched, and keeps the state
-// as it was when a sync delivers the same items again.
+// as it was when a sync delivers the same items again. `fromSnapshot` picks
+// the slice's items out of a synced pull request snapshot.
 export function createPullRequestItemsSlice<
   Item extends { id: string; pullRequestId: string },
   Name extends string
->(name: Name) {
+>(name: Name, fromSnapshot?: (snapshot: PullRequestSnapshot) => Item[]) {
   const initialState: PullRequestItemsState<Item> = { items: [] }
+
+  function replaceItems(
+    state: unknown,
+    pullRequestId: string,
+    items: Item[]
+  ): PullRequestItemsState<Item> {
+    const base = baseOf(state) as PullRequestItemsState<Item>
+    const next = replaceForPullRequest(base.items, pullRequestId, items)
+
+    return next === base.items ? base : { items: [...next] }
+  }
 
   return createSlice({
     name,
@@ -31,12 +46,27 @@ export function createPullRequestItemsSlice<
         state,
         action: PayloadAction<{ items: Item[]; pullRequestId: string }>
       ): PullRequestItemsState<Item> {
-        const { items, pullRequestId } = action.payload
-        const base = baseOf(state) as PullRequestItemsState<Item>
-        const next = replaceForPullRequest(base.items, pullRequestId, items)
-
-        return next === base.items ? base : { items: [...next] }
+        return replaceItems(
+          state,
+          action.payload.pullRequestId,
+          action.payload.items
+        )
       }
+    },
+    extraReducers: (builder) => {
+      if (!fromSnapshot) {
+        return
+      }
+
+      builder.addCase(
+        pullRequestSnapshotReceived,
+        (state, action): PullRequestItemsState<Item> =>
+          replaceItems(
+            state,
+            action.payload.pullRequestId,
+            fromSnapshot(action.payload.snapshot)
+          )
+      )
     }
   })
 }
