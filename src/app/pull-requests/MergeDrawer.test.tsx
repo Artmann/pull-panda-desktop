@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/app/components/ui/tooltip'
 import type { MergeOptions } from '@/app/lib/api'
 import { createStore } from '@/app/store'
+import { mergeOptionsActions } from '@/app/store/merge-options-slice'
 import type { Check } from '@/types/pull-request-details'
 
 import { noMergeAutomation } from './__test-helpers__/merge-options-fixtures'
@@ -239,6 +240,44 @@ describe('MergeDrawer', () => {
       screen.queryByRole('button', { name: 'Bypass rules…' })
     ).not.toBeInTheDocument()
     expect(screen.getByText('Resolve merge conflicts')).toBeInTheDocument()
+  })
+
+  it('keeps the method you picked when polled merge options arrive', async () => {
+    const store = await renderDrawer()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Rebase' }))
+
+    await act(async () => {
+      store.dispatch(
+        mergeOptionsActions.setForPullRequest({
+          options: { ...mergeableOptions },
+          pullRequestId: 'pr-1'
+        })
+      )
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'Rebase and merge' })
+    ).toBeInTheDocument()
+  })
+
+  it('falls back to the default method when the picked one is no longer allowed', async () => {
+    const store = await renderDrawer()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Rebase' }))
+
+    await act(async () => {
+      store.dispatch(
+        mergeOptionsActions.setForPullRequest({
+          options: { ...mergeableOptions, allowRebaseMerge: false },
+          pullRequestId: 'pr-1'
+        })
+      )
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'Squash and merge' })
+    ).toBeInTheDocument()
   })
 
   it('shows a loading state while merge options are fetched', async () => {

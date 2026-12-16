@@ -1,5 +1,5 @@
 import { Loader2, X } from 'lucide-react'
-import { memo, ReactElement, useEffect, useMemo, useState } from 'react'
+import { memo, ReactElement, useMemo, useState } from 'react'
 import { shallowEqual } from 'react-redux'
 
 import { getLatestChecks } from '@/app/components/check-rollup'
@@ -343,18 +343,21 @@ function useMergeSettings(
   const [commitMessage, setCommitMessage] = useState<string | null>(null)
   const [commitTitle, setCommitTitle] = useState<string | null>(null)
   const [deleteBranch, setDeleteBranch] = useState(true)
-  const [method, setMethod] = useState<MergeMethod | null>(null)
+  const [chosenMethod, setMethod] = useState<MergeMethod | null>(null)
 
-  useEffect(
-    function initializeSelectedMethod() {
-      const repo = `${pullRequest.repositoryOwner}/${pullRequest.repositoryName}`
-
-      setMethod(
-        resolveInitialMergeMethod(mergeOptions, getSavedMergeMethod(repo))
-      )
-    },
-    [mergeOptions, pullRequest.repositoryName, pullRequest.repositoryOwner]
+  // Derived on every render rather than synced in an effect: merge options are
+  // polled, and each poll brings a new object that would otherwise reset the
+  // method you picked. Your choice wins while GitHub still allows it.
+  const repo = `${pullRequest.repositoryOwner}/${pullRequest.repositoryName}`
+  const defaultMethod = resolveInitialMergeMethod(
+    mergeOptions,
+    getSavedMergeMethod(repo)
   )
+  const isChosenMethodAllowed =
+    chosenMethod !== null &&
+    getAllowedMergeMethods(mergeOptions).includes(chosenMethod)
+  const method =
+    defaultMethod !== null && isChosenMethodAllowed ? chosenMethod : defaultMethod
 
   return {
     commitMessage: commitMessage ?? pullRequest.body ?? '',
