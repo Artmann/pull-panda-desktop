@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react'
-import { useCallback, useRef, type ReactElement } from 'react'
+import { Fragment, useCallback, useRef, type ReactElement } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { Button } from '@/app/components/ui/button'
@@ -96,28 +96,30 @@ export function PullRequestPage(): ReactElement {
           title falls back to "Pull Panda" when you leave the pull request. */}
       <title>{`${pullRequest.repositoryOwner}/${pullRequest.repositoryName}`}</title>
 
-      <PullRequestHeader
-        onSelectTab={handleTabChange}
-        pullRequest={pullRequest}
-      />
+      {/* Keyed by pull request so local state such as an open title or
+          description editor, an edited commit message, or expanded file
+          diffs never follows you to the next pull request. */}
+      <Fragment key={pullRequest.id}>
+        <PullRequestHeader
+          onSelectTab={handleTabChange}
+          pullRequest={pullRequest}
+        />
 
-      {/* Keyed so an edited commit message never follows you to the next
-          pull request. */}
-      <MergeDrawer
-        key={pullRequest.id}
-        onClose={() => dispatch(mergeDrawerActions.close())}
-        open={isMergeDrawerOpen}
-        pullRequest={pullRequest}
-      />
+        <MergeDrawer
+          onClose={() => dispatch(mergeDrawerActions.close())}
+          open={isMergeDrawerOpen}
+          pullRequest={pullRequest}
+        />
 
-      <ReviewDrawer pullRequest={pullRequest} />
+        <ReviewDrawer pullRequest={pullRequest} />
 
-      <PullRequestTabs
-        activeTab={activeTab}
-        id={id}
-        onTabChange={handleTabChange}
-        pullRequest={pullRequest}
-      />
+        <PullRequestTabs
+          activeTab={activeTab}
+          id={id}
+          onTabChange={handleTabChange}
+          pullRequest={pullRequest}
+        />
+      </Fragment>
     </div>
   )
 }
