@@ -9,6 +9,7 @@ import {
 import { Effect } from 'effect'
 import started from 'electron-squirrel-startup'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import {
   closeDatabase,
@@ -34,6 +35,7 @@ import {
   type RateLimitBudget,
   windowStateOf
 } from './main/list-sync-scheduler'
+import { installNavigationGuards } from './main/navigation-guard'
 import { needsSync, syncPriority } from './main/needs-sync'
 import {
   getCachedUserLogin,
@@ -90,7 +92,6 @@ import { rendererOrigin } from './main/api/request-guard'
 import {
   clearStoredToken,
   getCurrentUser,
-  loadStoredToken,
   pollForTokenOperation,
   requestDeviceCodeOperation
 } from './main/api/operations/auth'
@@ -176,12 +177,6 @@ function setupIpcHandlers(): void {
       return runtime.runPromise(pollForTokenOperation({ deviceCode, interval }))
     }
   )
-
-  handleWithSpan(ipcChannels.AuthGetToken, () => {
-    const runtime = getAppRuntime()
-
-    return runtime.runPromise(loadStoredToken)
-  })
 
   handleWithSpan(ipcChannels.AuthClearToken, () => {
     const runtime = getAppRuntime()
@@ -341,7 +336,10 @@ const createWindow = () => {
       backgroundThrottling: app.isPackaged,
       contextIsolation: true,
       nodeIntegration: false,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, 'preload.js'),
+      // The preload only uses contextBridge and ipcRenderer, which work in a
+      // sandboxed renderer.
+      sandbox: true
     },
     width
   })
@@ -368,13 +366,21 @@ const createWindow = () => {
     setSyncerWindowFocused(false)
   })
 
+  const indexPath = path.join(
+    __dirname,
+    `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`
+  )
+
+  installNavigationGuards(
+    mainWindow.webContents,
+    MAIN_WINDOW_VITE_DEV_SERVER_URL ?? pathToFileURL(indexPath).href
+  )
+
   // and load the index.html of the app.
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
   } else {
-    mainWindow.loadFile(
-      path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)
-    )
+    mainWindow.loadFile(indexPath)
   }
 }
 

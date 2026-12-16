@@ -211,7 +211,6 @@ describe('App', () => {
       })
 
       vi.stubGlobal('auth', {
-        getToken: vi.fn().mockResolvedValue('test-token'),
         getUser: vi.fn().mockResolvedValue({
           login: 'testuser',
           avatarUrl: 'https://example.com/avatar.png'
