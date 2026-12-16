@@ -40,6 +40,28 @@ export function githubAuthEnvironment(token: string): Record<string, string> {
   }
 }
 
+// Explains why a folder can't be used as a local clone, or returns null when it
+// can. Network paths are refused because merely touching them makes Windows
+// authenticate to the remote host, and relative paths would resolve against
+// whatever the app's working directory happens to be.
+export function localPathProblem(localPath: string): string | null {
+  if (localPath.startsWith('\\\\') || localPath.startsWith('//')) {
+    return 'Network folders are not supported.'
+  }
+
+  if (!path.isAbsolute(localPath)) {
+    return 'Folder path must be absolute.'
+  }
+
+  return null
+}
+
+// Opens a repository with fsmonitor disabled, so a hook configured in a
+// cloned repository's `.git/config` can't run a program when we read it.
+function openRepository(baseDir: string): SimpleGit {
+  return simpleGit({ baseDir, config: ['core.fsmonitor=false'] })
+}
+
 function isGitRepo(localPath: string): boolean {
   return fs.existsSync(path.join(localPath, '.git'))
 }
@@ -64,6 +86,12 @@ export async function verifyRepo(
   localPath: string,
   fullName: string
 ): Promise<VerifyResult> {
+  const problem = localPathProblem(localPath)
+
+  if (problem) {
+    return { ok: false, reason: problem }
+  }
+
   if (!fs.existsSync(localPath)) {
     return { ok: false, reason: 'Folder does not exist.' }
   }
@@ -72,7 +100,7 @@ export async function verifyRepo(
     return { ok: false, reason: 'Folder is not a git repository.' }
   }
 
-  const git = simpleGit(localPath)
+  const git = openRepository(localPath)
 
   try {
     const originUrl = await git.remote(['get-url', 'origin'])
@@ -107,6 +135,12 @@ export async function cloneRepo({
   parentDir,
   token
 }: CloneOptions): Promise<CloneResult> {
+  const problem = localPathProblem(parentDir)
+
+  if (problem) {
+    return { ok: false, message: problem }
+  }
+
   if (!fs.existsSync(parentDir)) {
     return { ok: false, message: `Parent folder does not exist: ${parentDir}.` }
   }
@@ -133,7 +167,7 @@ export async function cloneRepo({
   }
 
   const cloneUrl = `https://github.com/${fullName}.git`
-  const git = simpleGit(parentDir)
+  const git = openRepository(parentDir)
 
   if (token) {
     git.env({ ...process.env, ...githubAuthEnvironment(token) })
@@ -170,6 +204,12 @@ export async function checkoutPullRequestBranch({
   localPath,
   pullNumber
 }: CheckoutOptions): Promise<CheckoutResult> {
+  const problem = localPathProblem(localPath)
+
+  if (problem) {
+    return { code: 'not-a-repo', message: problem, ok: false }
+  }
+
   if (!isGitRepo(localPath)) {
     return {
       code: 'not-a-repo',
@@ -178,7 +218,7 @@ export async function checkoutPullRequestBranch({
     }
   }
 
-  const git = simpleGit(localPath)
+  const git = openRepository(localPath)
   const localBranch = headRefName ?? `pr-${pullNumber}`
   const remoteRef = `pull/${pullNumber}/head`
 

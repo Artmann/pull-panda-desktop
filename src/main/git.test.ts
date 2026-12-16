@@ -5,6 +5,7 @@ import {
   checkoutPullRequestBranch,
   cloneRepo,
   githubAuthEnvironment,
+  localPathProblem,
   verifyRepo
 } from './git'
 
@@ -30,7 +31,7 @@ vi.mock('simple-git', () => ({
   simpleGit: gitMocks.simpleGit
 }))
 
-const repoPath = path.join('home', 'projects', 'demo')
+const repoPath = path.join(path.sep, 'home', 'projects', 'demo')
 const gitDirPath = path.join(repoPath, '.git')
 
 // Makes `existsSync` answer true only for the given paths.
@@ -39,6 +40,22 @@ const existingPaths = (paths: string[]) => {
     paths.includes(candidate)
   )
 }
+
+describe('localPathProblem', () => {
+  it.each([
+    ['\\\\attacker\\share\\repo', 'Network folders are not supported.'],
+    ['//attacker/share/repo', 'Network folders are not supported.'],
+    ['\\\\?\\UNC\\attacker\\share', 'Network folders are not supported.'],
+    ['projects/demo', 'Folder path must be absolute.'],
+    ['../demo', 'Folder path must be absolute.']
+  ])('rejects %s', (localPath, problem) => {
+    expect(localPathProblem(localPath)).toEqual(problem)
+  })
+
+  it('accepts an absolute local path', () => {
+    expect(localPathProblem(path.resolve('projects', 'demo'))).toEqual(null)
+  })
+})
 
 describe('verifyRepo', () => {
   beforeEach(() => {
@@ -51,6 +68,29 @@ describe('verifyRepo', () => {
       fetch: gitMocks.fetch,
       remote: gitMocks.remote,
       status: gitMocks.status
+    })
+  })
+
+  it('refuses network paths without touching the file system', async () => {
+    const result = await verifyRepo('\\\\attacker\\share', 'octocat/demo')
+
+    expect(result).toEqual({
+      ok: false,
+      reason: 'Network folders are not supported.'
+    })
+    expect(fsMocks.existsSync).not.toHaveBeenCalled()
+    expect(gitMocks.simpleGit).not.toHaveBeenCalled()
+  })
+
+  it('opens the repository with fsmonitor disabled', async () => {
+    existingPaths([repoPath, gitDirPath])
+    gitMocks.remote.mockResolvedValue('https://github.com/octocat/demo.git\n')
+
+    await verifyRepo(repoPath, 'octocat/demo')
+
+    expect(gitMocks.simpleGit).toHaveBeenCalledWith({
+      baseDir: repoPath,
+      config: ['core.fsmonitor=false']
     })
   })
 
@@ -141,7 +181,7 @@ describe('verifyRepo', () => {
 })
 
 describe('cloneRepo', () => {
-  const parentDir = path.join('home', 'projects')
+  const parentDir = path.join(path.sep, 'home', 'projects')
   const targetPath = path.join(parentDir, 'demo')
 
   beforeEach(() => {
@@ -155,6 +195,19 @@ describe('cloneRepo', () => {
       remote: gitMocks.remote,
       status: gitMocks.status
     })
+  })
+
+  it('refuses a relative parent folder', async () => {
+    const result = await cloneRepo({
+      fullName: 'octocat/demo',
+      parentDir: 'projects'
+    })
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Folder path must be absolute.'
+    })
+    expect(gitMocks.clone).not.toHaveBeenCalled()
   })
 
   it('fails when the parent folder does not exist', async () => {
@@ -317,6 +370,20 @@ describe('checkoutPullRequestBranch', () => {
     gitMocks.status.mockResolvedValue({ isClean: () => true })
     gitMocks.fetch.mockResolvedValue(undefined)
     gitMocks.checkout.mockResolvedValue(undefined)
+  })
+
+  it('refuses a stored network path', async () => {
+    const result = await checkoutPullRequestBranch({
+      ...options,
+      localPath: '//attacker/share'
+    })
+
+    expect(result).toEqual({
+      code: 'not-a-repo',
+      message: 'Network folders are not supported.',
+      ok: false
+    })
+    expect(gitMocks.simpleGit).not.toHaveBeenCalled()
   })
 
   it('fails when the folder is no longer a git repository', async () => {

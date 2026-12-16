@@ -1,6 +1,7 @@
 import { dialog } from 'electron'
 import { Effect } from 'effect'
 
+import { ValidationError } from '../errors'
 import { AuthStore } from '../../services/auth-store'
 import { Git } from '../../services/git'
 import { MainWindow } from '../../services/main-window'
@@ -61,7 +62,18 @@ export const setConnectedRepo = (input: {
   readonly fullName: string
   readonly localPath: string
 }) =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
+    const git = yield* Git
+    const verification = yield* git.verifyRepo(input)
+
+    if (!verification.ok) {
+      return yield* new ValidationError({
+        field: 'localPath',
+        message:
+          verification.reason ?? `Folder is not a clone of ${input.fullName}.`
+      })
+    }
+
     setRepoPath(input.fullName, input.localPath)
 
     return { success: true } as const
