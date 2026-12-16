@@ -8,6 +8,7 @@ import {
   type NewComment
 } from '../../../database/schema'
 import { Database } from '../../../sync/services/database'
+import { commentFromRow } from '../../comment-from-row'
 import { generateId, normalizeCommentBody } from '../../../sync/shared/utils'
 import { GitHubApi } from '../../services/github-api'
 import { Repository } from '../../services/repository'
@@ -167,7 +168,7 @@ const persistComment = (
       db.select().from(comments).where(eq(comments.id, newComment.id)).get()
     )
 
-    return created as Comment
+    return commentFromRow(created as Comment)
   })
 
 const createIssueComment = (

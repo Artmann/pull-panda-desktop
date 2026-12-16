@@ -105,11 +105,6 @@ interface CreateCommentRequest {
   reviewCommentId?: number
 }
 
-interface CreateCommentResponse {
-  id: number
-  success: boolean
-}
-
 interface CreateReviewRequest {
   owner: string
   pullNumber: number
@@ -269,9 +264,11 @@ export async function unresolveReviewThread(
   return response.json()
 }
 
+// Resolves with the comment as stored locally, in the same shape sync delivers,
+// so callers can swap it in for their optimistic placeholder.
 export async function createComment(
   request: CreateCommentRequest
-): Promise<CreateCommentResponse> {
+): Promise<Comment> {
   const response = await sendJsonRequest('/api/comments', {
     body: request,
     errorMessage: 'Failed to create comment',

@@ -28,6 +28,26 @@ const commentsSlice = createSlice({
       )
     },
 
+    // Swaps an optimistic placeholder for the comment the server created. A
+    // sync may already have delivered the real comment, so any copy of it is
+    // dropped first to avoid showing it twice.
+    replaceComment(
+      state,
+      action: PayloadAction<{ comment: Comment; tempId: string }>
+    ) {
+      const { comment, tempId } = action.payload
+      const items = state.items.filter((item) => item.id !== comment.id)
+      const index = items.findIndex((item) => item.id === tempId)
+
+      if (index === -1) {
+        items.push(comment)
+      } else {
+        items[index] = comment
+      }
+
+      state.items = items
+    },
+
     setAll(state, action: PayloadAction<Comment[]>) {
       state.items = action.payload
     },

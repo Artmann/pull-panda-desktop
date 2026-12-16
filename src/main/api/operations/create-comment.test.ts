@@ -207,7 +207,9 @@ describe('createComment', () => {
       }
     ])
 
-    expect(created).toEqual(state.inserted[0])
+    // The renderer-facing shape drops database-only columns.
+    expect(created).not.toHaveProperty('deletedAt')
+    expect({ ...created, deletedAt: null }).toEqual(state.inserted[0])
   })
 
   it('creates a reply comment linked to its locally stored parent', async () => {
@@ -260,7 +262,9 @@ describe('createComment', () => {
       }
     ])
 
-    expect(created).toEqual(state.inserted[0])
+    // The renderer-facing shape drops database-only columns.
+    expect(created).not.toHaveProperty('deletedAt')
+    expect({ ...created, deletedAt: null }).toEqual(state.inserted[0])
   })
 
   it('creates a reply comment with null parent links when the parent is not stored locally', async () => {

@@ -183,7 +183,7 @@ function renderWithProviders(
 describe('CommentReply', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(createComment).mockResolvedValue({ id: 999, success: true })
+    vi.mocked(createComment).mockResolvedValue(createMockComment({ id: 'comment-999' }))
   })
 
   it('should include reviewCommentId when replying to a review comment', async () => {
