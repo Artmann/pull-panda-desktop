@@ -37,6 +37,11 @@ interface Queue {
 
 const queues = new Map<string, Queue>()
 
+/** Whether a burst of mutations on `key` is still being sent. */
+export function isSerialMutationPending(key: string): boolean {
+  return queues.has(key)
+}
+
 /**
  * Like `runOptimisticMutation`, but for changes that replace a whole resource
  * and can arrive in quick succession, like ticking two checkboxes in the same
