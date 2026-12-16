@@ -32,6 +32,7 @@ import { App } from './app/App'
 import { buildPreloadedState } from './app/lib/bootstrap-state'
 import { warmHighlighter } from './app/lib/highlighter'
 import { scheduleIdleTask } from './app/lib/idle-scheduler'
+import { renderStartupError } from './app/startup-error'
 import { createStore } from './app/store'
 import './app/index.css'
 
@@ -56,4 +57,4 @@ async function main() {
   scheduleIdleTask(() => warmHighlighter())
 }
 
-main()
+main().catch(renderStartupError)

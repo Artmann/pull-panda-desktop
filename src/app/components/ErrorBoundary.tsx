@@ -4,6 +4,11 @@ import { Button } from '@/app/components/ui/button'
 
 interface ErrorBoundaryProps {
   children: ReactNode
+  /**
+   * Clears a caught error when it changes, so navigating away from a broken
+   * page shows the new page instead of the old error.
+   */
+  resetKey?: string
 }
 
 interface ErrorBoundaryState {
@@ -21,6 +26,12 @@ export class ErrorBoundary extends Component<
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error }
+  }
+
+  componentDidUpdate(previousProps: ErrorBoundaryProps) {
+    if (this.state.error && previousProps.resetKey !== this.props.resetKey) {
+      this.handleReset()
+    }
   }
 
   handleReset = () => {
