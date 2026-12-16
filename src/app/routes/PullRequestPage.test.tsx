@@ -54,12 +54,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.stubGlobal('electron', {
-    getApiConnection: vi
-      .fn()
-      .mockResolvedValue({
-        baseUrl: 'http://127.0.0.1:3000',
-        secret: 'test-secret'
-      }),
+    getApiConnection: vi.fn().mockResolvedValue({
+      baseUrl: 'http://127.0.0.1:3000',
+      secret: 'test-secret'
+    }),
     onSyncComplete: vi.fn().mockReturnValue(() => {
       // Unsubscribe mock
     })

@@ -48,9 +48,7 @@ function storedCommits(database: InMemoryDatabase) {
 }
 
 function runLive<A, E>(effect: Effect.Effect<A, E, Database>) {
-  return Effect.runPromise(
-    Effect.either(Effect.provide(effect, DatabaseLive))
-  )
+  return Effect.runPromise(Effect.either(Effect.provide(effect, DatabaseLive)))
 }
 
 describe('DatabaseLive transactions', () => {

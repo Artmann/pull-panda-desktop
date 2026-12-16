@@ -28,8 +28,6 @@ describe('isWriteStatement', () => {
       'with doomed as (select 1) delete from pull_requests'
     ]
 
-    expect(statements.map(isWriteStatement)).toEqual(
-      statements.map(() => true)
-    )
+    expect(statements.map(isWriteStatement)).toEqual(statements.map(() => true))
   })
 })

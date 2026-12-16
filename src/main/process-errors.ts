@@ -36,10 +36,7 @@ export function recordProcessError(
 }
 
 interface ProcessErrorTarget {
-  on: (
-    event: ProcessErrorKind,
-    listener: (error: unknown) => void
-  ) => unknown
+  on: (event: ProcessErrorKind, listener: (error: unknown) => void) => unknown
 }
 
 // A stray rejection from a background task (a sync, a timer) should not take
