@@ -73,23 +73,17 @@ export function submitPendingReview({
     return
   }
 
-  const previousReview = { ...pendingReview }
-  const previousBody = reviewBody
-  const previousComments = [...pendingComments]
-
-  runOptimisticMutation({
-    optimistic: () => {
-      clearBody()
-      dispatch(
-        pendingReviewsActions.clearReview({ pullRequestId: pullRequest.id })
-      )
-      dispatch(
-        pendingReviewCommentsActions.clearComments({
-          pullRequestId: pullRequest.id
-        })
-      )
+  runPendingReviewMutation({
+    clearBody,
+    commit: () => {
+      toast.success(`Successfully ${eventLabels[event]} the pull request`)
     },
-    pendingFields: [pendingFields.pendingReview(pullRequest.id)],
+    dispatch,
+    errorMessage: 'Failed to submit review',
+    onSettled,
+    pendingComments,
+    pendingReview,
+    pullRequest,
     request: () =>
       submitReview({
         body: reviewBody || undefined,
@@ -108,21 +102,8 @@ export function submitPendingReview({
         repo: pullRequest.repositoryName,
         reviewId
       }),
-    commit: () => {
-      toast.success(`Successfully ${eventLabels[event]} the pull request`)
-    },
-    rollback: () => {
-      dispatch(
-        pendingReviewsActions.setReview({
-          pullRequestId: pullRequest.id,
-          review: previousReview
-        })
-      )
-      restoreBody(previousBody)
-      restoreComments(dispatch, pullRequest.id, previousComments)
-    },
-    settled: onSettled,
-    errorMessage: 'Failed to submit review'
+    restoreBody,
+    reviewBody
   })
 }
 
@@ -146,36 +127,20 @@ export function cancelPendingReview({
 
   // Nothing reached GitHub yet, so there is nothing to delete remotely.
   if (typeof reviewId !== 'number' || reviewId <= 0) {
-    dispatch(
-      pendingReviewsActions.clearReview({ pullRequestId: pullRequest.id })
-    )
-    dispatch(
-      pendingReviewCommentsActions.clearComments({
-        pullRequestId: pullRequest.id
-      })
-    )
+    clearPendingReview(dispatch, pullRequest.id)
     onSettled?.()
 
     return
   }
 
-  const previousReview = { ...pendingReview }
-  const previousBody = reviewBody
-  const previousComments = [...pendingComments]
-
-  runOptimisticMutation({
-    optimistic: () => {
-      clearBody()
-      dispatch(
-        pendingReviewsActions.clearReview({ pullRequestId: pullRequest.id })
-      )
-      dispatch(
-        pendingReviewCommentsActions.clearComments({
-          pullRequestId: pullRequest.id
-        })
-      )
-    },
-    pendingFields: [pendingFields.pendingReview(pullRequest.id)],
+  runPendingReviewMutation({
+    clearBody,
+    dispatch,
+    errorMessage: 'Failed to cancel review',
+    onSettled,
+    pendingComments,
+    pendingReview,
+    pullRequest,
     request: () =>
       deleteReview({
         owner: pullRequest.repositoryOwner,
@@ -183,26 +148,74 @@ export function cancelPendingReview({
         repo: pullRequest.repositoryName,
         reviewId
       }),
-    rollback: () => {
-      dispatch(
-        pendingReviewsActions.setReview({
-          pullRequestId: pullRequest.id,
-          review: previousReview
-        })
-      )
-      restoreBody(previousBody)
-      restoreComments(dispatch, pullRequest.id, previousComments)
-    },
-    settled: onSettled,
-    errorMessage: 'Failed to cancel review'
+    restoreBody,
+    reviewBody
   })
 }
 
-function restoreComments(
+interface PendingReviewMutationParameters extends PendingReviewActionParameters {
+  commit?: () => void
+  errorMessage: string
+  pendingReview: PendingReview
+  request: () => Promise<unknown>
+}
+
+// Clears the review, its comments and the draft body straight away, and puts
+// all three back if GitHub rejects the request.
+function runPendingReviewMutation({
+  clearBody,
+  commit,
+  dispatch,
+  errorMessage,
+  onSettled,
+  pendingComments,
+  pendingReview,
+  pullRequest,
+  request,
+  restoreBody,
+  reviewBody
+}: PendingReviewMutationParameters): void {
+  const previousReview = { ...pendingReview }
+  const previousComments = [...pendingComments]
+
+  runOptimisticMutation({
+    commit,
+    errorMessage,
+    optimistic: () => {
+      clearBody()
+      clearPendingReview(dispatch, pullRequest.id)
+    },
+    pendingFields: [pendingFields.pendingReview(pullRequest.id)],
+    request,
+    rollback: () => {
+      restoreBody(reviewBody)
+      restorePendingReview(
+        dispatch,
+        pullRequest.id,
+        previousReview,
+        previousComments
+      )
+    },
+    settled: onSettled
+  })
+}
+
+function clearPendingReview(
+  dispatch: AppDispatch,
+  pullRequestId: string
+): void {
+  dispatch(pendingReviewsActions.clearReview({ pullRequestId }))
+  dispatch(pendingReviewCommentsActions.clearComments({ pullRequestId }))
+}
+
+function restorePendingReview(
   dispatch: AppDispatch,
   pullRequestId: string,
+  review: PendingReview,
   comments: PendingReviewComment[]
 ): void {
+  dispatch(pendingReviewsActions.setReview({ pullRequestId, review }))
+
   for (const comment of comments) {
     dispatch(
       pendingReviewCommentsActions.addComment({ comment, pullRequestId })
