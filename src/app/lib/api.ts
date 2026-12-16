@@ -89,12 +89,32 @@ async function sendJsonRequest(
   })
 
   if (!response.ok) {
-    const error = await response.json()
-
-    throw new Error(extractErrorMessage(error.error, options.errorMessage))
+    throw new Error(
+      extractErrorMessage(
+        await readErrorPayload(response),
+        options.errorMessage
+      )
+    )
   }
 
   return response
+}
+
+/**
+ * The `error` field of a failed response, or null when the body is not the
+ * JSON we expect — a proxy error page or an empty body, for example — so the
+ * caller's descriptive fallback is shown instead of a JSON parse error.
+ */
+async function readErrorPayload(response: Response): Promise<unknown> {
+  try {
+    const payload: unknown = await response.json()
+
+    return typeof payload === 'object' && payload !== null && 'error' in payload
+      ? payload.error
+      : null
+  } catch {
+    return null
+  }
 }
 
 interface CreateCommentRequest {

@@ -248,32 +248,37 @@ function SuiteStatusPill({ status }: { status: SuiteStatus }): ReactElement {
   )
 }
 
+/**
+ * Finished checks show their recorded duration. A running check counts up
+ * once a second from when it started, and nothing ticks when there is no start
+ * time to count from.
+ */
 function CheckDuration({ check }: { check: Check }): ReactElement {
-  const [durationInSeconds, setDurationInSeconds] = useState(
-    check.durationInSeconds ?? 0
-  )
+  const startedAt = isRunning(check) ? check.gitHubCreatedAt : null
+
+  if (!startedAt) {
+    return <Duration timeInSeconds={check.durationInSeconds ?? 0} />
+  }
+
+  return <RunningDuration startedAt={startedAt} />
+}
+
+function RunningDuration({ startedAt }: { startedAt: string }): ReactElement {
+  const [now, setNow] = useState(() => dayjs())
 
   useEffect(() => {
     const handler = setInterval(() => {
-      const duration = isRunning(check)
-        ? calculateRunningCheckDuration(check)
-        : check.durationInSeconds
-
-      setDurationInSeconds(duration ?? 0)
-    }, 100)
+      setNow(dayjs())
+    }, 1000)
 
     return () => {
       clearInterval(handler)
     }
-  }, [
-    check.id,
-    check.state,
-    check.durationInSeconds,
-    check.gitHubCreatedAt,
-    check
-  ])
+  }, [])
 
-  return <Duration timeInSeconds={durationInSeconds} />
+  const elapsed = Math.max(0, now.diff(dayjs(startedAt), 'seconds'))
+
+  return <Duration timeInSeconds={elapsed} />
 }
 
 function isRunning(check: Check): boolean {
@@ -281,17 +286,4 @@ function isRunning(check: Check): boolean {
     check.state?.toLowerCase() === 'in_progress' ||
     check.state?.toLowerCase() === 'queued'
   )
-}
-
-function calculateRunningCheckDuration(check: Check): number {
-  if (!check.gitHubCreatedAt) {
-    console.warn('gitHubCreatedAt is missing for check:', check.id)
-
-    return check.durationInSeconds ?? 0
-  }
-
-  const startTime = dayjs(check.gitHubCreatedAt)
-  const currentTime = dayjs()
-
-  return currentTime.diff(startTime, 'seconds')
 }

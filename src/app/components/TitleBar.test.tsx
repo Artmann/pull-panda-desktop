@@ -29,10 +29,15 @@ const mockLocation: {
   key: 'default'
 }
 
+const mockNavigationType: { current: 'POP' | 'PUSH' | 'REPLACE' } = {
+  current: 'POP'
+}
+
 vi.mock('react-router', () => ({
   useLocation: () => mockLocation,
   useMatch: () => mockMatch.current,
-  useNavigate: () => mockNavigate
+  useNavigate: () => mockNavigate,
+  useNavigationType: () => mockNavigationType.current
 }))
 
 vi.mock('@/app/store/hooks', () => ({
@@ -42,6 +47,21 @@ vi.mock('@/app/store/hooks', () => ({
     }) => unknown
   ) => selector({ pullRequests: { items: mockPullRequests } })
 }))
+
+let visitCount = 0
+
+/** Moves to a history entry the way the router reports it. */
+function visit(
+  pathname: string,
+  index: number,
+  navigationType: 'POP' | 'PUSH'
+) {
+  visitCount += 1
+  setHistoryState({ idx: index })
+  mockLocation.key = `visit-${visitCount.toString()}`
+  mockLocation.pathname = pathname
+  mockNavigationType.current = navigationType
+}
 
 function setHistoryState(state: { idx: number | null } | undefined) {
   Object.defineProperty(window, 'history', {
@@ -57,8 +77,10 @@ describe('TitleBar', () => {
 
   beforeEach(() => {
     mockNavigate.mockClear()
+    mockLocation.key = 'default'
     mockLocation.pathname = '/'
     mockMatch.current = null
+    mockNavigationType.current = 'POP'
     mockPullRequests.length = 0
 
     setHistoryState({ idx: 0 })
@@ -164,14 +186,10 @@ describe('TitleBar', () => {
 
     const { rerender } = render(<TitleBar />)
 
-    // Simulate navigating forward to index 1
-    setHistoryState({ idx: 1 })
-    mockLocation.pathname = '/pull-requests/1'
+    visit('/pull-requests/1', 1, 'PUSH')
     rerender(<TitleBar />)
 
-    // Now go back to index 0
-    setHistoryState({ idx: 0 })
-    mockLocation.pathname = '/'
+    visit('/', 0, 'POP')
     rerender(<TitleBar />)
 
     fireEvent.click(screen.getByTestId('title-bar-forward'))
@@ -184,23 +202,41 @@ describe('TitleBar', () => {
 
     const { rerender } = render(<TitleBar />)
 
-    // Simulate navigating to index 1
-    setHistoryState({ idx: 1 })
-    mockLocation.pathname = '/page1'
+    visit('/page1', 1, 'PUSH')
     rerender(<TitleBar />)
 
-    // Simulate navigating to index 2
-    setHistoryState({ idx: 2 })
-    mockLocation.pathname = '/page2'
+    visit('/page2', 2, 'PUSH')
     rerender(<TitleBar />)
 
-    // Go back to index 1
-    setHistoryState({ idx: 1 })
-    mockLocation.pathname = '/page1'
+    visit('/page1', 1, 'POP')
     rerender(<TitleBar />)
 
     // Forward button should be enabled since max was 2
     expect(screen.getByTestId('title-bar-forward')).not.toBeDisabled()
+  })
+
+  it('disables forward after visiting a new page from an earlier entry', () => {
+    setHistoryState({ idx: 0 })
+
+    const { rerender } = render(<TitleBar />)
+
+    visit('/page1', 1, 'PUSH')
+    rerender(<TitleBar />)
+
+    visit('/page2', 2, 'PUSH')
+    rerender(<TitleBar />)
+
+    visit('/page3', 3, 'PUSH')
+    rerender(<TitleBar />)
+
+    visit('/page1', 1, 'POP')
+    rerender(<TitleBar />)
+
+    // A new page from here drops /page2 and /page3 from the forward history.
+    visit('/settings', 2, 'PUSH')
+    rerender(<TitleBar />)
+
+    expect(screen.getByTestId('title-bar-forward')).toBeDisabled()
   })
 
   it('handles undefined history state gracefully', () => {

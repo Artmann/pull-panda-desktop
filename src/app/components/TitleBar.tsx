@@ -6,8 +6,13 @@ import {
   SquareIcon,
   XIcon
 } from 'lucide-react'
-import { type ReactElement, useEffect, useRef } from 'react'
-import { useLocation, useMatch, useNavigate } from 'react-router'
+import { type ReactElement, useState } from 'react'
+import {
+  useLocation,
+  useMatch,
+  useNavigate,
+  useNavigationType
+} from 'react-router'
 
 import { cn } from '@/app/lib/utils'
 import { closeSettings } from '@/app/settings/close-settings'
@@ -19,7 +24,7 @@ const isMac = navigator.platform.toLowerCase().includes('mac')
 export function TitleBar(): ReactElement {
   const navigate = useNavigate()
   const location = useLocation()
-  const maxHistoryIndexRef = useRef(0)
+  const navigationType = useNavigationType()
 
   const pullRequestId = useMatch('/pull-requests/:id')?.params.id
 
@@ -36,14 +41,25 @@ export function TitleBar(): ReactElement {
 
   const historyIndex = (window.history.state?.idx as number) ?? 0
 
-  useEffect(() => {
-    if (historyIndex > maxHistoryIndexRef.current) {
-      maxHistoryIndexRef.current = historyIndex
-    }
-  }, [historyIndex, location])
+  // How far forward the history goes. Going back and forth keeps the entries
+  // ahead, but visiting a new page drops them, just like the browser does.
+  const [forwardLimit, setForwardLimit] = useState({
+    index: historyIndex,
+    key: location.key
+  })
+
+  if (forwardLimit.key !== location.key) {
+    setForwardLimit({
+      index:
+        navigationType === 'PUSH'
+          ? historyIndex
+          : Math.max(forwardLimit.index, historyIndex),
+      key: location.key
+    })
+  }
 
   const canGoBack = historyIndex > 0
-  const canGoForward = historyIndex < maxHistoryIndexRef.current
+  const canGoForward = historyIndex < forwardLimit.index
   const isSettingsActive = location.pathname === '/settings'
 
   const handleBack = () => {

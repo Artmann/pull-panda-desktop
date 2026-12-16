@@ -29,7 +29,10 @@ export function useScrollContainerRegistration(
   )
 }
 
-/** Restores the saved scroll offset whenever the pull request or tab changes. */
+/**
+ * Restores the saved scroll offset whenever the pull request or tab changes,
+ * and stops recording scrolls for it once the page goes away.
+ */
 export function useScrollRestoration(
   containerRef: RefObject<HTMLElement | null>,
   navigation: PullRequestNavigationApi,
@@ -53,6 +56,10 @@ export function useScrollRestoration(
       const saved = navigation.getScrollPosition(id, activeTab)
 
       scrollContainer.scrollTop = saved
+
+      return () => {
+        navigation.clearActiveKey()
+      }
     },
     [activeTab, containerRef, id, navigation]
   )
