@@ -24,12 +24,9 @@ export interface SyncChecksParams {
 
 const headShaCache = new Map<string, string>()
 
-// Exposed for tests so they can clear the module-global head-SHA cache
-// between cases instead of relying on cross-test state.
-export const __checksTesting = {
-  clearHeadShaCache: () => {
-    headShaCache.clear()
-  }
+// Cleared on sign-out, and between tests so they don't share cache state.
+export function clearHeadShaCache(): void {
+  headShaCache.clear()
 }
 
 const fetchHeadSha = (

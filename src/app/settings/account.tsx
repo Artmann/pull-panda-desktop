@@ -3,16 +3,25 @@ import { type ReactElement } from 'react'
 import { Button } from '@/app/components/ui/button'
 import { UserAvatar } from '@/app/components/UserAvatar'
 import { useAuth } from '@/app/lib/store/authContext'
+import { signedOut } from '@/app/store'
+import { useAppDispatch } from '@/app/store/hooks'
 
 import { SettingsSection } from './section'
 
 export function AccountSettings(): ReactElement {
   const { logout, user } = useAuth()
+  const dispatch = useAppDispatch()
 
   function handleSignOut() {
-    logout().catch((error: unknown) => {
-      console.error('Failed to sign out:', error)
-    })
+    logout()
+      .then(() => {
+        // The main process has deleted the account's data; drop the copy in
+        // the renderer too so the next account doesn't see it.
+        dispatch(signedOut())
+      })
+      .catch((error: unknown) => {
+        console.error('Failed to sign out:', error)
+      })
   }
 
   return (

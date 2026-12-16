@@ -42,10 +42,7 @@ import {
 } from './main/ipc-arguments'
 import { installNavigationGuards } from './main/navigation-guard'
 import { needsSync, syncPriority } from './main/needs-sync'
-import {
-  installProcessErrorHandlers,
-  runStartup
-} from './main/process-errors'
+import { installProcessErrorHandlers, runStartup } from './main/process-errors'
 import { isSessionExpired, onSessionExpired } from './main/session-expiry'
 import {
   getCachedUserLogin,
@@ -53,6 +50,7 @@ import {
   setCachedUserLogin
 } from './main/send-resource-events'
 import { isGitHubUrl, openExternalUrl } from './main/external-url'
+import { signOut } from './main/sign-out'
 import { showAppWindow } from './main/single-instance'
 import {
   parseRendererProductEvent,
@@ -61,6 +59,11 @@ import {
   trackProductEvent
 } from './main/product-analytics'
 import { setManualSyncHandler } from './main/sync-requests'
+import {
+  endSyncSession,
+  runInBatches,
+  syncSessionSignal
+} from './main/sync-session'
 import { taskManager } from './main/task-manager'
 import {
   checkForUpdates,
@@ -74,6 +77,7 @@ import {
   isUsageReportingEnabled,
   setUsageReportingEnabled
 } from './main/usage-settings'
+import { clearGitHubData } from './sync/operations/clear-github-data'
 import { deletePullRequestData } from './sync/operations/delete-pull-request'
 import {
   syncPullRequests,
@@ -220,9 +224,18 @@ function setupIpcHandlers(): void {
   handleWithSpan(ipcChannels.AuthClearToken, () => {
     const runtime = getAppRuntime()
 
-    setCachedUserLogin(undefined)
+    return signOut({
+      clearData: async () => {
+        await runtime.runPromise(clearGitHubData)
 
-    return runtime.runPromise(clearStoredToken)
+        lastSearchSyncedIds = new Set()
+        lastStaleSyncAt = 0
+        setCachedUserLogin(undefined)
+        saveDatabase()
+      },
+      clearToken: () => runtime.runPromise(clearStoredToken),
+      stopSyncing: () => stopSyncing(runtime)
+    })
   })
 
   // Sign-in only ever opens GitHub's device verification page.
@@ -438,6 +451,7 @@ async function syncOnePullRequestDetail(
   errors: string[]
 ): Promise<void> {
   const runtime = getAppRuntime()
+  const signal = syncSessionSignal()
 
   try {
     const result = await runtime.runPromise(
@@ -446,11 +460,14 @@ async function syncOnePullRequestDetail(
         owner: pullRequest.repositoryOwner,
         repositoryName: pullRequest.repositoryName,
         pullNumber: pullRequest.number
-      })
+      }),
+      { signal }
     )
 
     if (result.notFound) {
-      await runtime.runPromise(deletePullRequestData(pullRequest.id))
+      await runtime.runPromise(deletePullRequestData(pullRequest.id), {
+        signal
+      })
       deletedPullRequestIds.push(pullRequest.id)
     } else if (mainWindow) {
       await sendPullRequestResourceEvents(
@@ -548,6 +565,7 @@ async function syncAllPullRequestDetails(): Promise<void> {
 
 async function runDetailSyncPass(): Promise<void> {
   const runtime = getAppRuntime()
+  const signal = syncSessionSignal()
   const activePullRequestIds = await runtime.runPromise(
     Effect.flatMap(BackgroundSyncer, (syncer) => syncer.getActivePullRequestIds)
   )
@@ -584,30 +602,29 @@ async function runDetailSyncPass(): Promise<void> {
 
   const deletedPullRequestIds: string[] = []
 
-  const batchSize = 5
+  // Signing out ends the session; the remaining batches of the old account's
+  // pull requests are then skipped.
+  await runInBatches(
+    candidates,
+    5,
+    async (pullRequest) => {
+      await syncOnePullRequestDetail(
+        pullRequest,
+        currentUserLogin,
+        deletedPullRequestIds,
+        errors
+      )
 
-  for (let i = 0; i < candidates.length; i += batchSize) {
-    const batch = candidates.slice(i, i + batchSize)
+      completed++
 
-    await Promise.allSettled(
-      batch.map(async (pullRequest) => {
-        await syncOnePullRequestDetail(
-          pullRequest,
-          currentUserLogin,
-          deletedPullRequestIds,
-          errors
-        )
-
-        completed++
-
-        taskManager.updateTaskProgress(task.id, {
-          current: completed,
-          total,
-          message: `Syncing ${completed}/${total} pull requests`
-        })
+      taskManager.updateTaskProgress(task.id, {
+        current: completed,
+        total,
+        message: `Syncing ${completed}/${total} pull requests`
       })
-    )
-  }
+    },
+    signal
+  )
 
   await notifyDeletedPullRequests(deletedPullRequestIds)
 
@@ -718,6 +735,20 @@ function stopBackgroundSyncer(
     Effect.flatMap(BackgroundSyncer, (syncer) => syncer.stop).pipe(
       Effect.catchAll(() => Effect.void)
     )
+  )
+}
+
+// Stops every scheduler, interrupts the sync work in flight and forgets the
+// pull requests the syncer was tracking.
+async function stopSyncing(
+  runtime: ReturnType<typeof initializeAppRuntime>
+): Promise<void> {
+  listSyncScheduler.stop()
+  endSyncSession()
+
+  await stopBackgroundSyncer(runtime)
+  await runtime.runPromise(
+    Effect.flatMap(BackgroundSyncer, (syncer) => syncer.reset)
   )
 }
 
@@ -895,7 +926,9 @@ async function runPullRequestSync(): Promise<void> {
   const task = startListSyncTask()
 
   try {
-    const result = await getAppRuntime().runPromise(syncPullRequests)
+    const result = await getAppRuntime().runPromise(syncPullRequests, {
+      signal: syncSessionSignal()
+    })
 
     task.complete()
 
@@ -924,7 +957,8 @@ async function runStaleSync(): Promise<void> {
   try {
     const runtime = getAppRuntime()
     const staleUpdated = await runtime.runPromise(
-      syncStalePullRequests(lastSearchSyncedIds)
+      syncStalePullRequests(lastSearchSyncedIds),
+      { signal: syncSessionSignal() }
     )
 
     if (staleUpdated > 0) {
