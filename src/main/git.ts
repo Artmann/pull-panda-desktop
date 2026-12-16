@@ -27,6 +27,19 @@ export interface CloneResult {
   path?: string
 }
 
+// Passes the token to git as an HTTP header through environment variables, so
+// it never appears on the command line (visible to other processes) or in the
+// remote URL that git writes to `.git/config`.
+export function githubAuthEnvironment(token: string): Record<string, string> {
+  const credentials = Buffer.from(`x-access-token:${token}`).toString('base64')
+
+  return {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${credentials}`
+  }
+}
+
 function isGitRepo(localPath: string): boolean {
   return fs.existsSync(path.join(localPath, '.git'))
 }
@@ -119,11 +132,12 @@ export async function cloneRepo({
     }
   }
 
-  const cloneUrl = token
-    ? `https://${token}@github.com/${fullName}.git`
-    : `https://github.com/${fullName}.git`
-
+  const cloneUrl = `https://github.com/${fullName}.git`
   const git = simpleGit(parentDir)
+
+  if (token) {
+    git.env({ ...process.env, ...githubAuthEnvironment(token) })
+  }
 
   try {
     await git.clone(cloneUrl, targetPath)

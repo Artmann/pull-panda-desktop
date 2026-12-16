@@ -1,7 +1,12 @@
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { checkoutPullRequestBranch, cloneRepo, verifyRepo } from './git'
+import {
+  checkoutPullRequestBranch,
+  cloneRepo,
+  githubAuthEnvironment,
+  verifyRepo
+} from './git'
 
 const fsMocks = vi.hoisted(() => ({
   existsSync: vi.fn()
@@ -10,6 +15,7 @@ const fsMocks = vi.hoisted(() => ({
 const gitMocks = vi.hoisted(() => ({
   checkout: vi.fn(),
   clone: vi.fn(),
+  env: vi.fn(),
   fetch: vi.fn(),
   remote: vi.fn(),
   simpleGit: vi.fn(),
@@ -41,6 +47,7 @@ describe('verifyRepo', () => {
     gitMocks.simpleGit.mockReturnValue({
       checkout: gitMocks.checkout,
       clone: gitMocks.clone,
+      env: gitMocks.env,
       fetch: gitMocks.fetch,
       remote: gitMocks.remote,
       status: gitMocks.status
@@ -143,6 +150,7 @@ describe('cloneRepo', () => {
     gitMocks.simpleGit.mockReturnValue({
       checkout: gitMocks.checkout,
       clone: gitMocks.clone,
+      env: gitMocks.env,
       fetch: gitMocks.fetch,
       remote: gitMocks.remote,
       status: gitMocks.status
@@ -207,7 +215,7 @@ describe('cloneRepo', () => {
     )
   })
 
-  it('embeds the token in the clone url when given', async () => {
+  it('passes the token as an environment header, not in the clone url', async () => {
     existingPaths([parentDir])
     gitMocks.clone.mockResolvedValue(undefined)
 
@@ -219,9 +227,25 @@ describe('cloneRepo', () => {
 
     expect(result).toEqual({ ok: true, path: targetPath })
     expect(gitMocks.clone).toHaveBeenCalledWith(
-      'https://secret-token@github.com/octocat/demo.git',
+      'https://github.com/octocat/demo.git',
       targetPath
     )
+    expect(gitMocks.clone.mock.calls.flat().join(' ')).not.toContain(
+      'secret-token'
+    )
+    expect(gitMocks.env).toHaveBeenCalledWith({
+      ...process.env,
+      ...githubAuthEnvironment('secret-token')
+    })
+  })
+
+  it('does not set an auth environment when no token is given', async () => {
+    existingPaths([parentDir])
+    gitMocks.clone.mockResolvedValue(undefined)
+
+    await cloneRepo({ fullName: 'octocat/demo', parentDir })
+
+    expect(gitMocks.env).not.toHaveBeenCalled()
   })
 
   it('strips the token from clone error messages', async () => {
@@ -258,6 +282,18 @@ describe('cloneRepo', () => {
   })
 })
 
+describe('githubAuthEnvironment', () => {
+  it('builds a basic auth header scoped to github.com', () => {
+    expect(githubAuthEnvironment('secret-token')).toEqual({
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+      GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(
+        'x-access-token:secret-token'
+      ).toString('base64')}`
+    })
+  })
+})
+
 describe('checkoutPullRequestBranch', () => {
   const options = {
     headRefName: 'feature-branch',
@@ -271,6 +307,7 @@ describe('checkoutPullRequestBranch', () => {
     gitMocks.simpleGit.mockReturnValue({
       checkout: gitMocks.checkout,
       clone: gitMocks.clone,
+      env: gitMocks.env,
       fetch: gitMocks.fetch,
       remote: gitMocks.remote,
       status: gitMocks.status
