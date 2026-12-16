@@ -113,8 +113,8 @@ function createTestStore() {
       pendingReviewComments: {},
       pendingReviews: {},
       pullRequests: {
-        initialized: true,
-        items: []
+        items: [],
+        listSynced: true
       },
       reactions: { items: [] },
       recentReviewers: { byRepo: {} },

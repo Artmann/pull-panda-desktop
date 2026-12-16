@@ -323,3 +323,10 @@ export const inaccessibleRepositories = sqliteTable(
 
 export type InaccessibleRepository =
   typeof inaccessibleRepositories.$inferSelect
+
+// When each kind of sync last finished, so the app can tell an account that
+// has never synced (show a loading state) from one with nothing open.
+export const syncState = sqliteTable('sync_state', {
+  key: text('key').primaryKey(),
+  completedAt: text('completed_at').notNull()
+})

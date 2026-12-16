@@ -2,6 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useRef, type ReactElement } from 'react'
 
 import { maximumJumpShortcuts } from '@/app/commands/sidebar-accessor'
+import { Skeleton } from '@/app/components/ui/skeleton'
 import { cn } from '@/app/lib/utils'
 
 import { PullRequestSidebarRow } from './PullRequestSidebarRow'
@@ -23,6 +24,8 @@ interface SidebarListProps {
   departingIds: ReadonlySet<string>
   hasFilters: boolean
   hiddenCount: number
+  /** The list has not finished its first sync, so empty means "not loaded". */
+  isLoading: boolean
   onClearFilters: () => void
   onSelect: (pullRequestId: string) => void
   onSortChange: (sort: SortId) => void
@@ -37,6 +40,7 @@ export function SidebarList({
   departingIds,
   hasFilters,
   hiddenCount,
+  isLoading,
   onClearFilters,
   onSelect,
   onSortChange,
@@ -103,6 +107,7 @@ export function SidebarList({
         {rows.length === 0 ? (
           <SidebarEmptyState
             hasFilters={hasFilters}
+            isLoading={isLoading}
             onClearFilters={onClearFilters}
             view={view}
           />
@@ -161,15 +166,45 @@ function emptyMessage(hasFilters: boolean, view: SidebarView): string {
   return view === 'hidden' ? 'No hidden pull requests' : 'No open pull requests'
 }
 
+const loadingRowCount = 6
+
+function SidebarLoadingState(): ReactElement {
+  return (
+    <div
+      aria-busy
+      aria-label="Loading pull requests"
+      className="flex flex-col gap-1 px-2"
+      role="status"
+    >
+      {Array.from({ length: loadingRowCount }, (_, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-2 px-2 py-2.5"
+        >
+          <Skeleton className="h-3 w-4/5" />
+
+          <Skeleton className="h-2.5 w-1/2" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function SidebarEmptyState({
   hasFilters,
+  isLoading,
   onClearFilters,
   view
 }: {
   hasFilters: boolean
+  isLoading: boolean
   onClearFilters: () => void
   view: SidebarView
 }): ReactElement {
+  if (isLoading && !hasFilters) {
+    return <SidebarLoadingState />
+  }
+
   return (
     <div className="text-muted-foreground px-3 py-6 text-center text-xs leading-relaxed">
       {emptyMessage(hasFilters, view)}

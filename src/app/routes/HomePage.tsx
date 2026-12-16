@@ -5,11 +5,16 @@ import { Kbd, shortcutLabel } from '@/app/components/Kbd'
 import { useAuth } from '@/app/lib/store/authContext'
 import { cn } from '@/app/lib/utils'
 import { useAppSelector } from '@/app/store/hooks'
+import {
+  selectFirstSyncError,
+  selectListSyncPhase
+} from '@/app/store/list-sync-phase'
 
 export function HomePage(): ReactElement {
   const { user } = useAuth()
   const pullRequests = useAppSelector((state) => state.pullRequests.items)
-  const initialized = useAppSelector((state) => state.pullRequests.initialized)
+  const phase = useAppSelector(selectListSyncPhase)
+  const firstSyncError = useAppSelector(selectFirstSyncError)
 
   const fullName = user?.name ?? user?.login ?? 'User'
   const displayName = fullName.split(' ')[0]
@@ -37,7 +42,8 @@ export function HomePage(): ReactElement {
 
         <div className="mt-6">
           <Summary
-            initialized={initialized}
+            firstSyncError={firstSyncError}
+            ready={phase === 'ready'}
             waitingOnYou={waitingOnYou}
             yours={yours}
           />
@@ -57,17 +63,30 @@ export function HomePage(): ReactElement {
 }
 
 interface SummaryProps {
-  initialized: boolean
+  firstSyncError: string | null
+  ready: boolean
   waitingOnYou: number
   yours: number
 }
 
 function Summary({
-  initialized,
+  firstSyncError,
+  ready,
   waitingOnYou,
   yours
 }: SummaryProps): ReactElement {
-  if (!initialized) {
+  if (firstSyncError) {
+    return (
+      <p
+        className="text-sm text-destructive"
+        role="alert"
+      >
+        Couldn't load your pull requests. {firstSyncError}
+      </p>
+    )
+  }
+
+  if (!ready) {
     return (
       <p className="text-sm text-muted-foreground">
         Loading your pull requests…

@@ -13,25 +13,27 @@ import { storyRows } from './sidebar-story-fixtures'
 
 const pullRequests: PullRequest[] = storyRows.map((row) => row.pullRequest)
 
-function buildStore(items: PullRequest[]) {
+function buildStore(items: PullRequest[], listSynced: boolean) {
   return configureStore({
     reducer: { checks: checksReducer, pullRequests: pullRequestsReducer },
     preloadedState: {
       checks: { items: [] },
-      pullRequests: { initialized: true, items }
+      pullRequests: { items, listSynced }
     }
   })
 }
 
 function Harness({
   initialPath = '/',
-  items = pullRequests
+  items = pullRequests,
+  listSynced = true
 }: {
   initialPath?: string
   items?: PullRequest[]
+  listSynced?: boolean
 }) {
   return (
-    <Provider store={buildStore(items)}>
+    <Provider store={buildStore(items, listSynced)}>
       <MemoryRouter initialEntries={[initialPath]}>
         <PullRequestNavigationProvider>
           <div className="border-border flex h-160 rounded-lg border">
@@ -68,6 +70,16 @@ export const WithSelection: Story = {
 
 export const Empty: Story = {
   render: () => <Harness items={[]} />
+}
+
+/** Before the first sync finishes, so an empty list means "not loaded yet". */
+export const Loading: Story = {
+  render: () => (
+    <Harness
+      items={[]}
+      listSynced={false}
+    />
+  )
 }
 
 const withHidden = pullRequests.map((pullRequest, index) =>

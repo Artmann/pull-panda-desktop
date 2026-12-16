@@ -147,14 +147,14 @@ const emptyPreloadedState: PreloadedState = {
   },
   modifiedFiles: { items: [] },
   pendingReviews: {},
-  pullRequests: { initialized: true, items: [] },
+  pullRequests: { items: [], listSynced: false },
   reactions: { items: [] },
   reviews: { items: [] },
   reviewThreads: { items: [] }
 }
 
 describe('buildPreloadedState', () => {
-  it('returns an empty initialized state when bootstrap data is null', () => {
+  it('returns an empty state that has never synced when bootstrap data is null', () => {
     expect(buildPreloadedState(null)).toEqual(emptyPreloadedState)
   })
 
@@ -173,6 +173,7 @@ describe('buildPreloadedState', () => {
       comments: [comment],
       commits: [commit],
       connectedRepos: { 'pull-panda/panda': '/repos/panda' },
+      listSyncedAt: '2026-01-01T00:00:00Z',
       modifiedFiles: [modifiedFile],
       pendingReviews: { 'pr-ready': pendingReview },
       pullRequests: [readyPullRequest, notReadyPullRequest],
@@ -193,12 +194,30 @@ describe('buildPreloadedState', () => {
       modifiedFiles: { items: [modifiedFile] },
       pendingReviews: { 'pr-ready': pendingReview },
       pullRequests: {
-        initialized: true,
-        items: [readyPullRequest, notReadyPullRequest]
+        items: [readyPullRequest, notReadyPullRequest],
+        listSynced: true
       },
       reactions: { items: [reaction] },
       reviews: { items: [review] },
       reviewThreads: { items: [reviewThread] }
     })
+  })
+
+  it('marks the list as not synced when it has never finished syncing', () => {
+    const bootstrapData: BootstrapData = {
+      checks: [],
+      comments: [],
+      commits: [],
+      connectedRepos: {},
+      listSyncedAt: null,
+      modifiedFiles: [],
+      pendingReviews: {},
+      pullRequests: [],
+      reactions: [],
+      reviews: [],
+      reviewThreads: []
+    }
+
+    expect(buildPreloadedState(bootstrapData)).toEqual(emptyPreloadedState)
   })
 })

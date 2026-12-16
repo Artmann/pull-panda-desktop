@@ -20,8 +20,12 @@ export function buildPreloadedState(
     modifiedFiles: { items: bootstrapData.modifiedFiles },
     pendingReviews: bootstrapData.pendingReviews,
     pullRequests: {
-      initialized: true,
-      items: bootstrapData.pullRequests
+      items: bootstrapData.pullRequests,
+      // Databases from before the sync time was recorded still have their
+      // synced pull requests, which is just as good a sign.
+      listSynced:
+        bootstrapData.listSyncedAt !== null ||
+        bootstrapData.pullRequests.length > 0
     },
     reactions: { items: bootstrapData.reactions },
     reviews: { items: bootstrapData.reviews },
@@ -41,7 +45,7 @@ function buildEmptyPreloadedState(): PreloadedState {
     },
     modifiedFiles: { items: [] },
     pendingReviews: {},
-    pullRequests: { initialized: true, items: [] },
+    pullRequests: { items: [], listSynced: false },
     reactions: { items: [] },
     reviews: { items: [] },
     reviewThreads: { items: [] }

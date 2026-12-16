@@ -84,13 +84,14 @@ function LocationProbe() {
 function renderSidebar({
   checks = [] as Check[],
   initialPath = '/',
-  items = pullRequests
+  items = pullRequests,
+  listSynced = true
 } = {}) {
   const store = configureStore({
     reducer: { checks: checksReducer, pullRequests: pullRequestsReducer },
     preloadedState: {
       checks: { items: checks },
-      pullRequests: { initialized: true, items }
+      pullRequests: { items, listSynced }
     }
   })
 
@@ -290,6 +291,17 @@ describe('PullRequestSidebar', () => {
     ).toBeInTheDocument()
     expect(
       within(sidebar()).queryByRole('button', { name: 'Clear filters' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows a loading state instead of an empty list before the first sync', () => {
+    renderSidebar({ items: [], listSynced: false })
+
+    expect(
+      within(sidebar()).getByRole('status', { name: 'Loading pull requests' })
+    ).toBeInTheDocument()
+    expect(
+      within(sidebar()).queryByText('No open pull requests')
     ).not.toBeInTheDocument()
   })
 

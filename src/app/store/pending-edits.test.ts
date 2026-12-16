@@ -150,7 +150,7 @@ describe('closing a pull request while a sync arrives', () => {
       comments: { items: [] },
       commits: { items: [] },
       modifiedFiles: { items: [] },
-      pullRequests: { initialized: true, items: [open] },
+      pullRequests: { items: [open], listSynced: true },
       reactions: { items: [] },
       reviews: { items: [] },
       reviewThreads: { items: [] }
