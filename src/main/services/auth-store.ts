@@ -5,12 +5,32 @@ import path from 'node:path'
 
 import { FileSystemError } from '../api/errors'
 
+// Owner read and write only. This matters most for the plain-text fallback
+// (Linux without a keyring), where file permissions are the only protection.
+const privateFileMode = 0o600
+
 function getEncryptedPath(): string {
   return path.join(app.getPath('userData'), 'github-token.enc')
 }
 
 function getPlainPath(): string {
   return path.join(app.getPath('userData'), 'github-token.txt')
+}
+
+function writePrivateFile(filePath: string, contents: string | Buffer): void {
+  fs.writeFileSync(filePath, contents, { mode: privateFileMode })
+
+  // `mode` only applies when the file is created, so tighten an existing one.
+  fs.chmodSync(filePath, privateFileMode)
+}
+
+// Older versions wrote the plain-text token readable by other users.
+function restrictExistingFile(filePath: string): void {
+  try {
+    fs.chmodSync(filePath, privateFileMode)
+  } catch (error) {
+    console.warn('Could not restrict token file permissions:', error)
+  }
 }
 
 export class AuthStore extends Context.Tag('main/AuthStore')<
@@ -42,6 +62,8 @@ export const AuthStoreLive: Layer.Layer<AuthStore> = Layer.succeed(AuthStore, {
     const plainPath = getPlainPath()
 
     if (fs.existsSync(plainPath)) {
+      restrictExistingFile(plainPath)
+
       return Effect.try({
         try: () => fs.readFileSync(plainPath, 'utf-8').trim(),
         catch: () => null as string | null
@@ -57,7 +79,7 @@ export const AuthStoreLive: Layer.Layer<AuthStore> = Layer.succeed(AuthStore, {
         if (safeStorage.isEncryptionAvailable()) {
           const encrypted = safeStorage.encryptString(token)
 
-          fs.writeFileSync(getEncryptedPath(), encrypted)
+          writePrivateFile(getEncryptedPath(), encrypted)
 
           const plainPath = getPlainPath()
 
@@ -69,7 +91,7 @@ export const AuthStoreLive: Layer.Layer<AuthStore> = Layer.succeed(AuthStore, {
         }
 
         console.warn('safeStorage not available, storing token in plain text')
-        fs.writeFileSync(getPlainPath(), token, 'utf-8')
+        writePrivateFile(getPlainPath(), token)
       },
       catch: (cause) =>
         new FileSystemError({
