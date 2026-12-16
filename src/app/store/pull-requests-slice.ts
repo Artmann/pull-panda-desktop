@@ -2,6 +2,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 import type { PullRequest } from '@/types/pull-request'
 
+import { baseOf, isSameRecord, reuseUnchanged } from './reuse-unchanged'
 import { syncStatusActions } from './sync-status-slice'
 
 export interface PullRequestsState {
@@ -36,8 +37,16 @@ const pullRequestsSlice = createSlice({
       }
     },
 
+    // Keeps unchanged pull requests, and the list itself when nothing
+    // changed, so a routine sync doesn't re-render every row.
     setItems(state, action: PayloadAction<PullRequest[]>) {
-      state.items = action.payload
+      const base = baseOf(state.items)
+      const next = reuseUnchanged(base, action.payload)
+
+      if (next !== base) {
+        state.items = [...next]
+      }
+
       state.listSynced = true
     },
 
@@ -47,7 +56,9 @@ const pullRequestsSlice = createSlice({
       )
 
       if (index >= 0) {
-        state.items[index] = action.payload
+        if (!isSameRecord(baseOf(state.items)[index], action.payload)) {
+          state.items[index] = action.payload
+        }
       } else {
         state.items.push(action.payload)
       }

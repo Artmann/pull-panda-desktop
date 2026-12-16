@@ -36,7 +36,10 @@ describe('commentsActions.replaceComment', () => {
       id: 'temp-1',
       pullRequestId: 'pr-1'
     })
-    const real = createCommentFixture({ id: 'comment-3', pullRequestId: 'pr-1' })
+    const real = createCommentFixture({
+      id: 'comment-3',
+      pullRequestId: 'pr-1'
+    })
 
     const replaced = reducer(
       { items: [placeholder] },
@@ -52,5 +55,29 @@ describe('commentsActions.replaceComment', () => {
     )
 
     expect(synced).toEqual({ items: [real] })
+  })
+})
+
+describe('commentsActions.setForPullRequest', () => {
+  it('keeps the state when a sync delivers the same comments', () => {
+    const comment = createCommentFixture({
+      id: 'comment-1',
+      pullRequestId: 'pr-1'
+    })
+    const placeholder = createCommentFixture({
+      id: 'temp-1',
+      pullRequestId: 'pr-1'
+    })
+    const state = { items: [comment, placeholder] }
+
+    const next = reducer(
+      state,
+      commentsActions.setForPullRequest({
+        items: [{ ...comment, syncedAt: '2030-01-01T00:00:00Z' }],
+        pullRequestId: 'pr-1'
+      })
+    )
+
+    expect(next).toBe(state)
   })
 })

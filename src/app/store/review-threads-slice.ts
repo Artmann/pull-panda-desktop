@@ -2,6 +2,8 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 import type { ReviewThread } from '@/types/pull-request-details'
 
+import { baseOf, replaceForPullRequest } from './reuse-unchanged'
+
 export interface ReviewThreadsState {
   items: ReviewThread[]
 }
@@ -21,11 +23,12 @@ const reviewThreadsSlice = createSlice({
       action: PayloadAction<{ items: ReviewThread[]; pullRequestId: string }>
     ) {
       const { items, pullRequestId } = action.payload
+      const base = baseOf(state.items)
+      const next = replaceForPullRequest(base, pullRequestId, items)
 
-      state.items = [
-        ...state.items.filter((item) => item.pullRequestId !== pullRequestId),
-        ...items
-      ]
+      if (next !== base) {
+        state.items = [...next]
+      }
     },
 
     updateResolution(

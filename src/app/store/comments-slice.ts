@@ -2,6 +2,8 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 import type { Comment } from '@/types/pull-request-details'
 
+import { baseOf, replaceForPullRequest } from './reuse-unchanged'
+
 export interface CommentsState {
   items: Comment[]
 }
@@ -67,18 +69,22 @@ const commentsSlice = createSlice({
       action: PayloadAction<{ items: Comment[]; pullRequestId: string }>
     ) {
       const { items, pullRequestId } = action.payload
+      const base = baseOf(state.items)
 
       // Preserve optimistic comments (temp- prefixed IDs).
-      const optimisticComments = state.items.filter(
+      const optimisticComments = base.filter(
         (item) =>
           item.pullRequestId === pullRequestId && item.id.startsWith('temp-')
       )
 
-      state.items = [
-        ...state.items.filter((item) => item.pullRequestId !== pullRequestId),
+      const next = replaceForPullRequest(base, pullRequestId, [
         ...items,
         ...optimisticComments
-      ]
+      ])
+
+      if (next !== base) {
+        state.items = [...next]
+      }
     }
   }
 })
