@@ -149,9 +149,6 @@ const authApi = {
   ): Promise<{ success: boolean }> =>
     ipcRenderer.invoke(ipcChannels.AuthPollToken, deviceCode, interval),
 
-  getToken: (): Promise<string | null> =>
-    ipcRenderer.invoke(ipcChannels.AuthGetToken),
-
   clearToken: (): Promise<{ success: boolean }> =>
     ipcRenderer.invoke(ipcChannels.AuthClearToken),
 

@@ -1,7 +1,6 @@
 export const ipcChannels = {
   ApiGetConnection: 'api:get-connection',
   AuthClearToken: 'auth:clear-token',
-  AuthGetToken: 'auth:get-token',
   AuthGetUser: 'auth:get-user',
   AuthOpenUrl: 'auth:open-url',
   AuthPollToken: 'auth:poll-token',

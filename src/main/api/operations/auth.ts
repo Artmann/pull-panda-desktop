@@ -32,12 +32,6 @@ export const pollForTokenOperation = (input: {
     return { success: true } as const
   })
 
-export const loadStoredToken = Effect.gen(function* () {
-  const store = yield* AuthStore
-
-  return yield* store.load
-})
-
 export const clearStoredToken = Effect.gen(function* () {
   const store = yield* AuthStore
 
