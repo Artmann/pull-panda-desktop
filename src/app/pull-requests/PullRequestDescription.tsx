@@ -63,7 +63,7 @@ export function PullRequestDescription({
       }
 
       return {
-        optimisticPullRequest: { ...pullRequest, body: nextBody },
+        changes: { body: nextBody },
         payload: { body: nextBody }
       }
     }

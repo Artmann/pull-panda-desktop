@@ -16,8 +16,6 @@ import {
 import { Textarea } from '@/app/components/ui/textarea'
 import { mergePullRequest } from '@/app/lib/api'
 import type { MergeOptions } from '@/app/lib/api'
-import { pendingFields } from '@/app/lib/mutations/pending-fields'
-import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import { cn } from '@/app/lib/utils'
 import { BranchSyncActions } from '@/app/pull-requests/components/BranchSyncActions'
 import { canMergeNow } from '@/app/pull-requests/merge-button-label'
@@ -32,12 +30,12 @@ import {
   selectMergeOptions,
   selectMergeOptionsEntry
 } from '@/app/store/merge-options-slice'
-import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import type { MergeMethod } from '@/types/merge-requirements'
 import type { PullRequest } from '@/types/pull-request'
 
 import { AutoMergeStatus, MergeQueueStatus } from './MergeAutomationStatus'
 import { getMergeVerdict, type MergeVerdict } from './merge-verdict'
+import { runPullRequestMutation } from './run-pull-request-mutation'
 import { buildStatusSummary, type StatusTone } from './status-summary'
 import {
   getStatusCircleState,
@@ -457,22 +455,12 @@ function useExecuteMerge(
       method
     )
 
-    runOptimisticMutation({
-      optimistic: () => {
-        dispatch(
-          pullRequestsActions.upsertItem({
-            ...pullRequest,
-            mergedAt: new Date().toISOString(),
-            state: 'MERGED'
-          })
-        )
-
-        onClose()
-      },
-      pendingFields: [
-        pendingFields.pullRequest(pullRequest.id, 'mergedAt'),
-        pendingFields.pullRequest(pullRequest.id, 'state')
-      ],
+    runPullRequestMutation({
+      changes: { mergedAt: new Date().toISOString(), state: 'MERGED' },
+      dispatch,
+      errorMessage: 'Failed to merge pull request',
+      onOptimistic: onClose,
+      pullRequest,
       request: () =>
         mergePullRequest({
           ...(method === 'squash' && { commitMessage, commitTitle }),
@@ -482,10 +470,7 @@ function useExecuteMerge(
           pullNumber: pullRequest.number,
           pullRequestId: pullRequest.id,
           repo: pullRequest.repositoryName
-        }),
-      commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),
-      rollback: () => dispatch(pullRequestsActions.upsertItem(pullRequest)),
-      errorMessage: 'Failed to merge pull request'
+        })
     })
   }
 }

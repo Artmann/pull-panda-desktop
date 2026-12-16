@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, type RefObject } from 'react'
 
 import { removeReviewers, requestReviewers } from '@/app/lib/api'
-import { pendingFields } from '@/app/lib/mutations/pending-fields'
-import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
-import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import { recentReviewersActions } from '@/app/store/recent-reviewers-slice'
 import type { PullRequest } from '@/types/pull-request'
 
@@ -16,6 +13,7 @@ import {
   type ReviewerCandidate,
   type ReviewerSection
 } from './build-reviewer-candidates'
+import { runPullRequestMutation } from './run-pull-request-mutation'
 
 const emptyCodeowners: CodeownerEntry[] = []
 const emptyCollaborators: Collaborator[] = []
@@ -131,15 +129,13 @@ export function useToggleReviewer(
 
       const action = isRequested ? removeReviewers : requestReviewers
 
-      runOptimisticMutation({
-        optimistic: () => {
-          dispatch(
-            pullRequestsActions.upsertItem({
-              ...pullRequest,
-              requestedReviewers: optimisticReviewers
-            })
-          )
-
+      runPullRequestMutation({
+        changes: { requestedReviewers: optimisticReviewers },
+        dispatch,
+        errorMessage: isRequested
+          ? 'Failed to remove reviewer'
+          : 'Failed to request reviewer',
+        onOptimistic: () => {
           if (!isRequested) {
             dispatch(
               recentReviewersActions.recordUsage({
@@ -150,22 +146,9 @@ export function useToggleReviewer(
             )
           }
         },
-        pendingFields: [
-          pendingFields.pullRequest(pullRequest.id, 'requestedReviewers')
-        ],
+        pullRequest,
         request: () =>
-          action({ logins: [candidate.login], pullRequestId: pullRequest.id }),
-        commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),
-        rollback: () =>
-          dispatch(
-            pullRequestsActions.upsertItem({
-              ...pullRequest,
-              requestedReviewers: previous
-            })
-          ),
-        errorMessage: isRequested
-          ? 'Failed to remove reviewer'
-          : 'Failed to request reviewer'
+          action({ logins: [candidate.login], pullRequestId: pullRequest.id })
       })
     },
     [dispatch, pullRequest, repoFullName, requestedLogins]

@@ -180,7 +180,12 @@ describe('closing a pull request while a sync arrives', () => {
     applySync({ ...open, title: 'Renamed on GitHub' })
 
     expect(store.getState().pullRequests.items).toEqual([
-      { ...open, state: 'CLOSED', title: 'Renamed on GitHub' }
+      {
+        ...open,
+        closedAt: expect.any(String),
+        state: 'CLOSED',
+        title: 'Renamed on GitHub'
+      }
     ])
 
     resolveClose({ ...open, state: 'CLOSED' })
