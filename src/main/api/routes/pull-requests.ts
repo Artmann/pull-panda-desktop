@@ -9,6 +9,7 @@ import {
   requireString,
   type AppEnv
 } from '../effect-handler'
+import { ValidationError } from '../errors'
 import {
   activatePullRequest,
   addReviewers,
@@ -149,6 +150,23 @@ pullRequestsRoute.get(
   )
 )
 
+const mergeMethods = new Set(['merge', 'rebase', 'squash'])
+
+const isMergeMethod = (value: unknown): value is MergeMethod =>
+  typeof value === 'string' && mergeMethods.has(value)
+
+const requireMergeMethod = (
+  value: unknown
+): Effect.Effect<MergeMethod, ValidationError> =>
+  isMergeMethod(value)
+    ? Effect.succeed(value)
+    : Effect.fail(
+        new ValidationError({
+          field: 'mergeMethod',
+          message: 'must be one of merge, rebase or squash'
+        })
+      )
+
 pullRequestsRoute.post(
   '/:pullRequestId/merge',
   effectHandler((context) =>
@@ -163,12 +181,7 @@ pullRequestsRoute.post(
       const owner = yield* requireString(raw.owner, 'owner')
       const repo = yield* requireString(raw.repo, 'repo')
       const pullNumber = yield* requireNumber(raw.pullNumber, 'pullNumber')
-      const mergeMethodInput = yield* requireString(
-        raw.mergeMethod,
-        'mergeMethod'
-      )
-
-      const mergeMethod = mergeMethodInput as 'merge' | 'rebase' | 'squash'
+      const mergeMethod = yield* requireMergeMethod(raw.mergeMethod)
       const commitTitle =
         typeof raw.commitTitle === 'string' ? raw.commitTitle : undefined
       const commitMessage =
@@ -191,12 +204,8 @@ pullRequestsRoute.post(
   )
 )
 
-const mergeMethods = new Set(['merge', 'rebase', 'squash'])
-
 const optionalMergeMethod = (value: unknown): MergeMethod | undefined =>
-  typeof value === 'string' && mergeMethods.has(value)
-    ? (value as MergeMethod)
-    : undefined
+  isMergeMethod(value) ? value : undefined
 
 const optionalString = (value: unknown): string | undefined =>
   typeof value === 'string' ? value : undefined

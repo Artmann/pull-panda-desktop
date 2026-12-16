@@ -35,12 +35,13 @@ import {
   type RateLimitBudget,
   windowStateOf
 } from './main/list-sync-scheduler'
+import {
+  parsePollTokenArguments,
+  parseReportingEnabled
+} from './main/ipc-arguments'
 import { installNavigationGuards } from './main/navigation-guard'
 import { needsSync, syncPriority } from './main/needs-sync'
-import {
-  isSessionExpired,
-  onSessionExpired
-} from './main/session-expiry'
+import { isSessionExpired, onSessionExpired } from './main/session-expiry'
 import {
   getCachedUserLogin,
   sendPullRequestResourceEvents,
@@ -175,18 +176,17 @@ function setupIpcHandlers(): void {
 
   handleWithSpan(
     ipcChannels.AuthPollToken,
-    (_event, deviceCode: string, interval: number) => {
+    (_event, deviceCode: unknown, interval: unknown) => {
+      const input = parsePollTokenArguments(deviceCode, interval)
       const runtime = getAppRuntime()
 
-      return runtime
-        .runPromise(pollForTokenOperation({ deviceCode, interval }))
-        .then((result) => {
-          startSyncing(runtime).catch((error) => {
-            console.error('Failed to resume sync after sign-in:', error)
-          })
-
-          return result
+      return runtime.runPromise(pollForTokenOperation(input)).then((result) => {
+        startSyncing(runtime).catch((error) => {
+          console.error('Failed to resume sync after sign-in:', error)
         })
+
+        return result
+      })
     }
   )
 
@@ -258,8 +258,8 @@ function setupIpcHandlers(): void {
 
   handleWithSpan(
     ipcChannels.UsageSetReportingEnabled,
-    (_event, enabled: boolean) => {
-      setUsageReportingEnabled(enabled)
+    (_event, enabled: unknown) => {
+      setUsageReportingEnabled(parseReportingEnabled(enabled))
     }
   )
 
@@ -357,14 +357,16 @@ const createWindow = () => {
   })
 
   taskManager.setMainWindow(mainWindow)
+  setApiMainWindow(mainWindow)
 
-  // Clear the module-level reference and TaskManager handle when the window
+  // Clear the module-level, API and TaskManager window references when the window
   // closes. Otherwise late-firing timers (e.g. the periodic PR sync) keep
   // dereferencing a destroyed BrowserWindow and crash with "Object has been
   // destroyed" on the next `.webContents.send`.
   mainWindow.on('closed', () => {
     mainWindow = null
     taskManager.setMainWindow(null)
+    setApiMainWindow(null)
   })
 
   // Sync when the user comes back to the app, and let the per-PR syncer
@@ -731,10 +733,6 @@ app.on('ready', async () => {
   })
 
   createWindow()
-
-  if (mainWindow) {
-    setApiMainWindow(mainWindow)
-  }
 
   await startBackgroundSync(runtime)
 
