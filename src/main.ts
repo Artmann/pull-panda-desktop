@@ -4,7 +4,6 @@ import {
   ipcMain,
   powerMonitor,
   screen,
-  shell,
   type IpcMainInvokeEvent
 } from 'electron'
 import { Effect } from 'effect'
@@ -41,6 +40,7 @@ import {
   sendPullRequestResourceEvents,
   setCachedUserLogin
 } from './main/send-resource-events'
+import { isGitHubUrl, openExternalUrl } from './main/external-url'
 import {
   parseRendererProductEvent,
   shutdownProductAnalytics,
@@ -191,16 +191,13 @@ function setupIpcHandlers(): void {
     return runtime.runPromise(clearStoredToken)
   })
 
-  handleWithSpan(ipcChannels.AuthOpenUrl, async (_event, url: string) => {
-    await shell.openExternal(url)
-
-    return { success: true }
+  // Sign-in only ever opens GitHub's device verification page.
+  handleWithSpan(ipcChannels.AuthOpenUrl, (_event, url: unknown) => {
+    return openExternalUrl(url, isGitHubUrl)
   })
 
-  handleWithSpan(ipcChannels.OpenUrl, async (_event, url: string) => {
-    await shell.openExternal(url)
-
-    return { success: true }
+  handleWithSpan(ipcChannels.OpenUrl, (_event, url: unknown) => {
+    return openExternalUrl(url)
   })
 
   handleWithSpan(ipcChannels.UpdaterCheck, () => {
