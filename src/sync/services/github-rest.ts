@@ -15,11 +15,11 @@ import {
   type GitHubTransportError
 } from '../errors'
 import { reportSessionExpired } from '../../main/session-expiry'
-import { retryTransport } from '../retry'
 import type { ETagEntry, ETagKey } from '../schemas/domain'
 import { EtagStore } from './etag-store'
 import { parseResetSeconds, parseRetryAfterMs } from './rate-limit-headers'
 import { RateLimitTracker } from './rate-limit-tracker'
+import { brokeredRequest } from './brokered-request'
 import { RequestBroker } from './request-broker'
 import { TokenProvider } from './token-provider'
 
@@ -73,7 +73,11 @@ function classifyRateLimitError(
   // secondary-rate-limit 403 carrying a retry-after header would be
   // misclassified as primary and the retry would wait until the primary
   // window resets (potentially hours) instead of the secondary's retry-after.
-  if (status === 403 && messageLower.includes('secondary rate limit')) {
+  if (
+    status === 403 &&
+    (messageLower.includes('secondary rate limit') ||
+      headers['retry-after'] !== undefined)
+  ) {
     return secondaryRateLimitError(headers)
   }
 
@@ -250,11 +254,6 @@ export const GitHubRestLive: Layer.Layer<
         > = Effect.gen(function* () {
           const token = yield* tokenProvider.getToken
 
-          yield* Effect.if(tracker.shouldPause('rest'), {
-            onTrue: () => tracker.waitUntilReset('rest'),
-            onFalse: () => Effect.void
-          })
-
           const cachedEtag = yield* loadCachedEtag(etagStore, options?.etagKey)
           const headers = buildConditionalHeaders(cachedEtag)
 
@@ -304,7 +303,12 @@ export const GitHubRestLive: Layer.Layer<
           return Option.some(decoded)
         })
 
-        return retryTransport(broker.withSlot('rest', performRequest)).pipe(
+        return brokeredRequest(performRequest, {
+          broker,
+          kind: 'rest',
+          priority: 'background',
+          tracker
+        }).pipe(
           Effect.tapErrorTag('UnauthenticatedError', () =>
             Effect.sync(reportSessionExpired)
           ),

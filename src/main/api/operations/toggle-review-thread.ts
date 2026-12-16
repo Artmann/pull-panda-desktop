@@ -113,7 +113,8 @@ export const resolveReviewThread = (input: ToggleReviewThreadInput) =>
     const response = yield* graphql.query(
       resolveMutation,
       { threadId: input.threadId },
-      ResolveThreadResponseSchema
+      ResolveThreadResponseSchema,
+      { priority: 'user' }
     )
 
     return yield* storeThreadResolution(
@@ -130,7 +131,8 @@ export const unresolveReviewThread = (input: ToggleReviewThreadInput) =>
     const response = yield* graphql.query(
       unresolveMutation,
       { threadId: input.threadId },
-      UnresolveThreadResponseSchema
+      UnresolveThreadResponseSchema,
+      { priority: 'user' }
     )
 
     return yield* storeThreadResolution(

@@ -1,7 +1,11 @@
-import { Effect, Fiber, Ref } from 'effect'
+import { Effect, Fiber, Ref, TestClock, TestContext } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { RequestBroker, RequestBrokerLive } from './request-broker'
+import {
+  makeRequestBrokerLayer,
+  RequestBroker,
+  RequestBrokerLive
+} from './request-broker'
 
 const runWithLayer = <A>(effect: Effect.Effect<A, never, RequestBroker>) =>
   Effect.runPromise(Effect.provide(effect, RequestBrokerLive))
@@ -98,5 +102,71 @@ describe('RequestBroker', () => {
     const result = await runWithLayer(program)
 
     expect(result).toEqual({ rest: 'rest-ok', graphql: 'graphql-ok' })
+  })
+
+  it('holds background requests while paused without taking a slot', async () => {
+    const program = Effect.gen(function* () {
+      const broker = yield* RequestBroker
+      const finished = yield* Ref.make<string[]>([])
+
+      const record = (name: string) =>
+        Ref.update(finished, (names) => [...names, name])
+
+      yield* broker.pauseUntil(60_000)
+
+      const background = yield* Effect.fork(
+        broker.withSlot('graphql', record('background'))
+      )
+
+      yield* TestClock.adjust('1 second')
+
+      // The only slot is free, so a user request runs while the background
+      // request is still waiting for the pause to end.
+      yield* broker.withSlot('graphql', record('user'), 'user')
+
+      const whilePaused = yield* Ref.get(finished)
+
+      yield* TestClock.adjust('2 minutes')
+      yield* Fiber.join(background)
+
+      return {
+        afterPause: yield* Ref.get(finished),
+        pausedUntil: yield* broker.pausedUntil,
+        whilePaused
+      }
+    })
+
+    const result = await Effect.runPromise(
+      program.pipe(
+        Effect.provide(makeRequestBrokerLayer(1)),
+        Effect.provide(TestContext.TestContext)
+      )
+    )
+
+    expect(result).toEqual({
+      afterPause: ['user', 'background'],
+      pausedUntil: null,
+      whilePaused: ['user']
+    })
+  })
+
+  it('never shortens a pause', async () => {
+    const program = Effect.gen(function* () {
+      const broker = yield* RequestBroker
+
+      yield* broker.pauseUntil(60_000)
+      yield* broker.pauseUntil(30_000)
+
+      return yield* broker.pausedUntil
+    })
+
+    const result = await Effect.runPromise(
+      program.pipe(
+        Effect.provide(RequestBrokerLive),
+        Effect.provide(TestContext.TestContext)
+      )
+    )
+
+    expect(result).toEqual(60_000)
   })
 })

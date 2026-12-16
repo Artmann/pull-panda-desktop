@@ -10,6 +10,7 @@ interface RateLimitState {
 }
 
 const lowQuotaThresholdPercent = 0.1
+const resetSafetyBufferSeconds = 5
 
 function thresholdFor(state: RateLimitState): number {
   return Math.max(state.limit * lowQuotaThresholdPercent, 5)
@@ -31,7 +32,11 @@ export class RateLimitTracker extends Context.Tag('sync/RateLimitTracker')<
       resetAt: string
     }) => Effect.Effect<void>
     readonly shouldPause: (kind: RequestKind) => Effect.Effect<boolean>
-    readonly waitUntilReset: (kind: RequestKind) => Effect.Effect<void>
+    // Epoch milliseconds background requests should wait for when the quota
+    // is running low, or null when there is enough left.
+    readonly lowBudgetResumeAt: (
+      kind: RequestKind
+    ) => Effect.Effect<number | null>
   }
 >() {}
 
@@ -63,6 +68,21 @@ export const RateLimitTrackerLive: Layer.Layer<RateLimitTracker> = Layer.effect(
 
     const snapshot = (kind: RequestKind) => Ref.get(refFor(kind))
 
+    const shouldPause = (kind: RequestKind) =>
+      Effect.map(snapshot(kind), (state) => {
+        if (!state) {
+          return false
+        }
+
+        if (state.remaining >= thresholdFor(state)) {
+          return false
+        }
+
+        const now = Math.floor(Date.now() / 1000)
+
+        return state.resetAt > now
+      })
+
     return {
       snapshot,
 
@@ -85,36 +105,19 @@ export const RateLimitTrackerLive: Layer.Layer<RateLimitTracker> = Layer.effect(
           lastUpdated: Date.now()
         }),
 
-      shouldPause: (kind) =>
-        Effect.map(snapshot(kind), (state) => {
-          if (!state) {
-            return false
-          }
+      shouldPause,
 
-          if (state.remaining >= thresholdFor(state)) {
-            return false
-          }
-
-          const now = Math.floor(Date.now() / 1000)
-
-          return state.resetAt > now
-        }),
-
-      waitUntilReset: (kind) =>
+      lowBudgetResumeAt: (kind) =>
         Effect.gen(function* () {
+          if (!(yield* shouldPause(kind))) {
+            return null
+          }
+
           const state = yield* snapshot(kind)
 
-          if (!state) {
-            return
-          }
-
-          const now = Math.floor(Date.now() / 1000)
-          const waitSeconds = Math.max(0, state.resetAt - now)
-          const waitMs = (waitSeconds + 5) * 1000
-
-          if (waitMs > 0) {
-            yield* Effect.sleep(waitMs)
-          }
+          return state
+            ? (state.resetAt + resetSafetyBufferSeconds) * 1000
+            : null
         })
     }
   })

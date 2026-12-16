@@ -10,9 +10,9 @@ export function parseResetSeconds(header: string | undefined): number {
 
 // Parses the `retry-after` header (seconds) into milliseconds. Falls back to
 // 30 seconds when the header is missing.
-export function parseRetryAfterMs(header: string | undefined): number {
-  if (header) {
-    return parseInt(header, 10) * 1000
+export function parseRetryAfterMs(header: number | string | undefined): number {
+  if (header !== undefined && header !== '') {
+    return parseInt(String(header), 10) * 1000
   }
 
   return 30_000

@@ -126,4 +126,25 @@ describe('RateLimitTracker', () => {
 
     expect(result).toEqual(false)
   })
+
+  it('resumes low-quota requests five seconds after the reset', async () => {
+    const resetAt = Math.floor(Date.now() / 1000) + 600
+
+    const program = Effect.gen(function* () {
+      const tracker = yield* RateLimitTracker
+      const healthy = yield* tracker.lowBudgetResumeAt('rest')
+
+      yield* tracker.updateFromHeaders('rest', {
+        'x-ratelimit-remaining': '4',
+        'x-ratelimit-limit': '5000',
+        'x-ratelimit-reset': String(resetAt)
+      })
+
+      return { healthy, low: yield* tracker.lowBudgetResumeAt('rest') }
+    })
+
+    const result = await runWithLayer(program)
+
+    expect(result).toEqual({ healthy: null, low: (resetAt + 5) * 1000 })
+  })
 })

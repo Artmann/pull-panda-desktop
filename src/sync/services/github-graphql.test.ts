@@ -175,4 +175,74 @@ describe('classifyGraphQLError', () => {
 
     expect(result).toEqual(new NetworkError({ route: 'graphql', cause }))
   })
+
+  it('classifies a response error about a secondary rate limit as secondary', () => {
+    const error = makeResponseError(
+      ['You have exceeded a secondary rate limit.'],
+      { 'retry-after': '60' }
+    )
+
+    const result = classifyGraphQLError(error, query)
+
+    expect(result).toEqual(
+      new SecondaryRateLimitError({ kind: 'graphql', retryAfterMs: 60_000 })
+    )
+  })
+
+  it('classifies a 403 secondary rate limit as a secondary rate limit', () => {
+    const error = {
+      message: 'You have exceeded a secondary rate limit.',
+      response: { headers: { 'retry-after': '10' } },
+      status: 403
+    }
+
+    const result = classifyGraphQLError(error, query)
+
+    expect(result).toEqual(
+      new SecondaryRateLimitError({ kind: 'graphql', retryAfterMs: 10_000 })
+    )
+  })
+
+  it('classifies a 403 with a retry-after header as a secondary rate limit', () => {
+    const error = {
+      message: 'Forbidden',
+      response: { headers: { 'retry-after': '20' } },
+      status: 403
+    }
+
+    const result = classifyGraphQLError(error, query)
+
+    expect(result).toEqual(
+      new SecondaryRateLimitError({ kind: 'graphql', retryAfterMs: 20_000 })
+    )
+  })
+
+  it('classifies a 403 with no remaining quota as a primary rate limit', () => {
+    const error = {
+      message: 'API rate limit exceeded',
+      response: {
+        headers: {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1750000000'
+        }
+      },
+      status: 403
+    }
+
+    const result = classifyGraphQLError(error, query)
+
+    expect(result).toEqual(
+      new PrimaryRateLimitError({ kind: 'graphql', resetAt: 1750000000 })
+    )
+  })
+
+  it('classifies other 403s as an HttpError', () => {
+    const error = { message: 'Forbidden', status: 403 }
+
+    const result = classifyGraphQLError(error, query)
+
+    expect(result).toEqual(
+      new HttpError({ route: 'graphql', status: 403, message: 'Forbidden' })
+    )
+  })
 })
