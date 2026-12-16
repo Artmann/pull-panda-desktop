@@ -4,6 +4,7 @@ import { getDatabase } from '../database'
 import { loadPullRequestRows } from '../database/pull-request-rows'
 import { comments, pullRequests, reviews } from '../database/schema'
 import { checkFromRow } from './check-from-row'
+import { commentFromRow } from './comment-from-row'
 import { loadAll as loadConnectedRepos } from './connected-repos'
 import type {
   PullRequest,
@@ -298,30 +299,7 @@ export async function getPullRequestDetails(
     syncedAt: row.syncedAt
   }))
 
-  const parsedComments: Comment[] = commentRows.map((row) => ({
-    id: row.id,
-    gitHubId: row.gitHubId,
-    gitHubNumericId: row.gitHubNumericId,
-    pullRequestId: row.pullRequestId,
-    reviewId: row.reviewId,
-    body: row.body,
-    bodyHtml: row.bodyHtml,
-    path: row.path,
-    line: row.line,
-    originalLine: row.originalLine,
-    diffHunk: row.diffHunk,
-    commitId: row.commitId,
-    originalCommitId: row.originalCommitId,
-    gitHubReviewId: row.gitHubReviewId,
-    gitHubReviewThreadId: row.gitHubReviewThreadId,
-    parentCommentGitHubId: row.parentCommentGitHubId,
-    userLogin: row.userLogin,
-    userAvatarUrl: row.userAvatarUrl,
-    url: row.url,
-    gitHubCreatedAt: row.gitHubCreatedAt,
-    gitHubUpdatedAt: row.gitHubUpdatedAt,
-    syncedAt: row.syncedAt
-  }))
+  const parsedComments: Comment[] = commentRows.map(commentFromRow)
 
   const parsedReactions: CommentReaction[] = reactionRows.map((row) => ({
     id: row.id,
