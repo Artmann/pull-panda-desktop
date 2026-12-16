@@ -57,6 +57,7 @@ function trackScrollPositions(
 
 interface ScrollPositionRegistry {
   activeKeyRef: RefObject<string | null>
+  clearActiveKey: () => void
   containerRef: RefObject<HTMLElement | null>
   getScrollPosition: (pullRequestId: string, tab: string) => number
   registerScrollContainer: (element: HTMLElement | null) => void
@@ -93,6 +94,13 @@ export function useScrollPositionRegistry(): ScrollPositionRegistry {
     )
   }, [])
 
+  // The scroll container outlives the pull request page — settings and the
+  // other full-width pages scroll in it too — so leaving the page must stop
+  // filing scrolls under the last pull request.
+  const clearActiveKey = useCallback(() => {
+    activeKeyRef.current = null
+  }, [])
+
   const setActiveKey = useCallback((pullRequestId: string, tab: string) => {
     activeKeyRef.current = toNavigationKey(pullRequestId, tab)
   }, [])
@@ -115,6 +123,7 @@ export function useScrollPositionRegistry(): ScrollPositionRegistry {
 
   return {
     activeKeyRef,
+    clearActiveKey,
     containerRef,
     getScrollPosition,
     registerScrollContainer,

@@ -13,7 +13,12 @@ export function OnboardingPage() {
 
   useEffect(() => {
     clearNewSignIn()
-    triggerSync()
+    triggerSync().catch((error: unknown) => {
+      // Nothing will report the sync as done, so skip the wait. The regular
+      // background sync fills the list in once it runs.
+      console.error('Failed to start the first sync:', error)
+      navigate('/')
+    })
 
     const unsubscribe = window.electron.onSyncComplete(() => {
       navigate('/')

@@ -3,7 +3,7 @@
  */
 import { screen, act } from '@testing-library/react'
 import { configureStore } from '@reduxjs/toolkit'
-import { describe, it, expect, beforeAll } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Check } from '@/types/pull-request-details'
 import type { PullRequest } from '@/types/pull-request'
@@ -40,6 +40,101 @@ function createTestStore(preloadedState?: { checks?: { items: Check[] } }) {
     preloadedState
   })
 }
+
+describe('ChecksView durations', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('runs no timers for finished checks', async () => {
+    vi.useFakeTimers()
+
+    const store = createTestStore({
+      checks: { items: [createMockCheck({ durationInSeconds: 90 })] }
+    })
+
+    await act(async () => {
+      renderWithProviders(
+        <ChecksView pullRequest={createChecksViewPullRequest()} />,
+        store
+      )
+    })
+
+    // Let one-off render work settle so only repeating timers would remain.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+
+    expect(screen.getByText('1m 30s')).toBeInTheDocument()
+    expect(vi.getTimerCount()).toEqual(0)
+  })
+
+  it('counts a running check up once a second', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2024-01-01T00:01:00Z'))
+
+    const store = createTestStore({
+      checks: {
+        items: [
+          createMockCheck({
+            conclusion: null,
+            durationInSeconds: null,
+            gitHubCreatedAt: '2024-01-01T00:00:00Z',
+            state: 'in_progress'
+          })
+        ]
+      }
+    })
+
+    await act(async () => {
+      renderWithProviders(
+        <ChecksView pullRequest={createChecksViewPullRequest()} />,
+        store
+      )
+    })
+
+    expect(screen.getByText('1m')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(screen.getByText('1m 5s')).toBeInTheDocument()
+  })
+
+  it('does not warn or tick for a running check without a start time', async () => {
+    vi.useFakeTimers()
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const store = createTestStore({
+      checks: {
+        items: [
+          createMockCheck({
+            conclusion: null,
+            durationInSeconds: null,
+            gitHubCreatedAt: null,
+            state: 'in_progress'
+          })
+        ]
+      }
+    })
+
+    await act(async () => {
+      renderWithProviders(
+        <ChecksView pullRequest={createChecksViewPullRequest()} />,
+        store
+      )
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+
+    expect(warn).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toEqual(0)
+  })
+})
 
 describe('ChecksView', () => {
   it('renders empty state when no checks', async () => {

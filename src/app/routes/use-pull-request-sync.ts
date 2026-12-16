@@ -19,9 +19,14 @@ import type { PullRequest } from '@/types/pull-request'
 export function usePullRequestFocus(id: string | undefined): void {
   useEffect(
     function activatePullRequest() {
-      if (id) {
-        markPullRequestActive(id)
+      if (!id) {
+        return
       }
+
+      markPullRequestActive(id).catch((error: unknown) => {
+        // Only affects sync priority, so there is nothing to show the user.
+        console.error('Failed to mark the pull request as active:', error)
+      })
     },
     [id]
   )

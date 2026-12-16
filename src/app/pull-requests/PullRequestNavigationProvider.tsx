@@ -18,6 +18,7 @@ import {
 } from './use-scroll-position-registry'
 
 export interface PullRequestNavigationApi {
+  clearActiveKey: () => void
   getActiveTab: () => string | undefined
   getScrollPosition: (pullRequestId: string, tab: string) => number
   jumpToLandmark: (id: string) => void
@@ -73,6 +74,7 @@ export function PullRequestNavigationProvider({
 }: PullRequestNavigationProviderProps) {
   const {
     activeKeyRef,
+    clearActiveKey,
     containerRef,
     getScrollPosition,
     registerScrollContainer,
@@ -88,6 +90,7 @@ export function PullRequestNavigationProvider({
 
   const api: PullRequestNavigationApi = useMemo(
     () => ({
+      clearActiveKey,
       getActiveTab,
       getScrollPosition,
       jumpToLandmark,
@@ -99,6 +102,7 @@ export function PullRequestNavigationProvider({
       setActiveTab
     }),
     [
+      clearActiveKey,
       getActiveTab,
       getScrollPosition,
       jumpToLandmark,
