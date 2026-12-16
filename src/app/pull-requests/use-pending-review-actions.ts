@@ -56,6 +56,7 @@ export function usePendingReviewActions(
     clearBody: clearDraft,
     dispatch,
     onSettled: () => setIsSubmitting(false),
+    pendingComments,
     pendingReview,
     pullRequest,
     restoreBody: setReviewBody,
@@ -75,7 +76,7 @@ export function usePendingReviewActions(
     submitReview: (event: ReviewEvent) => {
       setIsSubmitting(true)
 
-      submitPendingReview({ ...parameters, event, pendingComments })
+      submitPendingReview({ ...parameters, event })
     }
   }
 }
