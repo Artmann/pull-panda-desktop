@@ -5,6 +5,7 @@ import { commentsActions } from '@/app/store/comments-slice'
 import { commitsActions } from '@/app/store/commits-slice'
 import { modifiedFilesActions } from '@/app/store/modified-files-slice'
 import { pendingReviewsActions } from '@/app/store/pending-reviews-slice'
+import { pullRequestSnapshotReceived } from '@/app/store/pull-request-snapshot-received'
 import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import { reactionsActions } from '@/app/store/reactions-slice'
 import { reviewsActions } from '@/app/store/reviews-slice'
@@ -56,6 +57,12 @@ export function resourceEventToAction(
 
     case 'pull-request':
       return pullRequestsActions.upsertItem(event.data)
+
+    case 'pull-request-snapshot':
+      return pullRequestSnapshotReceived({
+        pullRequestId: event.pullRequestId,
+        snapshot: event.data
+      })
 
     case 'pull-requests':
       return pullRequestsActions.setItems(event.data)

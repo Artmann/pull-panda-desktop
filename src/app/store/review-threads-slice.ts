@@ -2,6 +2,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 import type { ReviewThread } from '@/types/pull-request-details'
 
+import { pullRequestSnapshotReceived } from './pull-request-snapshot-received'
 import { baseOf, replaceForPullRequest } from './reuse-unchanged'
 
 export interface ReviewThreadsState {
@@ -9,6 +10,19 @@ export interface ReviewThreadsState {
 }
 
 const initialState: ReviewThreadsState = { items: [] }
+
+function setThreadsForPullRequest(
+  state: ReviewThreadsState,
+  pullRequestId: string,
+  items: ReviewThread[]
+): void {
+  const base = baseOf(state.items)
+  const next = replaceForPullRequest(base, pullRequestId, items)
+
+  if (next !== base) {
+    state.items = [...next]
+  }
+}
 
 const reviewThreadsSlice = createSlice({
   name: 'reviewThreads',
@@ -22,13 +36,11 @@ const reviewThreadsSlice = createSlice({
       state,
       action: PayloadAction<{ items: ReviewThread[]; pullRequestId: string }>
     ) {
-      const { items, pullRequestId } = action.payload
-      const base = baseOf(state.items)
-      const next = replaceForPullRequest(base, pullRequestId, items)
-
-      if (next !== base) {
-        state.items = [...next]
-      }
+      setThreadsForPullRequest(
+        state,
+        action.payload.pullRequestId,
+        action.payload.items
+      )
     },
 
     updateResolution(
@@ -47,6 +59,15 @@ const reviewThreadsSlice = createSlice({
         thread.resolvedByLogin = resolvedByLogin
       }
     }
+  },
+  extraReducers: (builder) => {
+    builder.addCase(pullRequestSnapshotReceived, (state, action) => {
+      setThreadsForPullRequest(
+        state,
+        action.payload.pullRequestId,
+        action.payload.snapshot.reviewThreads
+      )
+    })
   }
 })
 

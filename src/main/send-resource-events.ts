@@ -2,7 +2,10 @@ import { BrowserWindow } from 'electron'
 
 import { ipcChannels } from '../lib/ipc/channels'
 import { getPullRequest, getPullRequestDetails } from './bootstrap'
-import type { ResourceUpdatedEvent } from '../types/ipc-events'
+import type {
+  PullRequestSnapshot,
+  ResourceUpdatedEvent
+} from '../types/ipc-events'
 
 let cachedUserLogin: string | undefined
 
@@ -36,77 +39,53 @@ export function broadcastResourceUpdated(event: ResourceUpdatedEvent): void {
   }
 }
 
+// Sends everything stored for one pull request as a single message, so the
+// renderer applies it in one store update instead of one per resource.
 export async function sendPullRequestResourceEvents(
   window: BrowserWindow,
   pullRequestId: string,
   userLogin?: string
 ): Promise<void> {
   const pullRequest = await getPullRequest(pullRequestId)
-
-  if (pullRequest) {
-    sendEvent(window, {
-      data: pullRequest,
-      pullRequestId,
-      type: 'pull-request'
-    })
-  }
-
   const effectiveUserLogin = userLogin ?? cachedUserLogin
   const details = await getPullRequestDetails(pullRequestId, effectiveUserLogin)
 
-  if (details) {
-    sendEvent(window, {
-      data: details.checks,
-      pullRequestId,
-      type: 'checks'
-    })
-
-    sendEvent(window, {
-      data: details.comments,
-      pullRequestId,
-      type: 'comments'
-    })
-
-    sendEvent(window, {
-      data: details.commits,
-      pullRequestId,
-      type: 'commits'
-    })
-
-    sendEvent(window, {
-      data: details.files,
-      pullRequestId,
-      type: 'modified-files'
-    })
-
-    sendEvent(window, {
-      data: details.reactions,
-      pullRequestId,
-      type: 'reactions'
-    })
-
-    sendEvent(window, {
-      data: details.reviews,
-      pullRequestId,
-      type: 'reviews'
-    })
-
-    sendEvent(window, {
-      data: details.reviewThreads,
-      pullRequestId,
-      type: 'review-threads'
-    })
-
-    if (effectiveUserLogin) {
+  if (!details) {
+    if (pullRequest) {
       sendEvent(window, {
-        data: details.pendingReview
-          ? { ...details.pendingReview, isCollapsed: false, pullRequestId }
-          : null,
+        data: pullRequest,
         pullRequestId,
-        type: 'pending-review'
+        type: 'pull-request'
       })
     }
+
+    return
   }
+
+  const snapshot: PullRequestSnapshot = {
+    checks: details.checks,
+    comments: details.comments,
+    commits: details.commits,
+    files: details.files,
+    pullRequest,
+    reactions: details.reactions,
+    reviews: details.reviews,
+    reviewThreads: details.reviewThreads
+  }
+
+  // Without a user the pending review can't be looked up, so it is left out
+  // rather than sent as "none" and clearing the one in the store.
+  if (effectiveUserLogin) {
+    snapshot.pendingReview = details.pendingReview
+      ? { ...details.pendingReview, isCollapsed: false, pullRequestId }
+      : null
+  }
+
+  sendEvent(window, {
+    data: snapshot,
+    pullRequestId,
+    type: 'pull-request-snapshot'
+  })
 }
 
 function sendEvent(window: BrowserWindow, event: ResourceUpdatedEvent): void {

@@ -7,7 +7,10 @@ import {
 
 export type ChecksState = PullRequestItemsState<Check>
 
-const checksSlice = createPullRequestItemsSlice<Check, 'checks'>('checks')
+const checksSlice = createPullRequestItemsSlice<Check, 'checks'>(
+  'checks',
+  (snapshot) => snapshot.checks
+)
 
 export const checksActions = checksSlice.actions
 export default checksSlice.reducer

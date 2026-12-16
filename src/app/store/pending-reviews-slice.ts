@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
+import { pullRequestSnapshotReceived } from './pull-request-snapshot-received'
 import { baseOf, isSameRecord } from './reuse-unchanged'
 
 export interface PendingReview {
@@ -36,6 +37,24 @@ export function createOptimisticReview(pullRequestId: string): PendingReview {
   }
 }
 
+// Stores a synced pending review, keeping whether the user collapsed it.
+function setPendingReview(
+  state: PendingReviewsState,
+  pullRequestId: string,
+  incoming: PendingReview
+): void {
+  const existing = baseOf(state)[pullRequestId]
+
+  const review = {
+    ...incoming,
+    isCollapsed: existing ? existing.isCollapsed : incoming.isCollapsed
+  }
+
+  if (!isSameRecord(existing, review)) {
+    state[pullRequestId] = review
+  }
+}
+
 const pendingReviewsSlice = createSlice({
   name: 'pendingReviews',
   initialState,
@@ -65,19 +84,27 @@ const pendingReviewsSlice = createSlice({
       state,
       action: PayloadAction<{ pullRequestId: string; review: PendingReview }>
     ) {
-      const existing = baseOf(state)[action.payload.pullRequestId]
-
-      const review = {
-        ...action.payload.review,
-        isCollapsed: existing
-          ? existing.isCollapsed
-          : action.payload.review.isCollapsed
-      }
-
-      if (!isSameRecord(existing, review)) {
-        state[action.payload.pullRequestId] = review
-      }
+      setPendingReview(
+        state,
+        action.payload.pullRequestId,
+        action.payload.review
+      )
     }
+  },
+  extraReducers: (builder) => {
+    builder.addCase(pullRequestSnapshotReceived, (state, action) => {
+      const { pullRequestId, snapshot } = action.payload
+
+      if (snapshot.pendingReview === undefined) {
+        return
+      }
+
+      if (snapshot.pendingReview) {
+        setPendingReview(state, pullRequestId, snapshot.pendingReview)
+      } else {
+        delete state[pullRequestId]
+      }
+    })
   }
 })
 

@@ -7,7 +7,10 @@ import {
 
 export type ReviewsState = PullRequestItemsState<Review>
 
-const reviewsSlice = createPullRequestItemsSlice<Review, 'reviews'>('reviews')
+const reviewsSlice = createPullRequestItemsSlice<Review, 'reviews'>(
+  'reviews',
+  (snapshot) => snapshot.reviews
+)
 
 export const reviewsActions = reviewsSlice.actions
 export default reviewsSlice.reducer

@@ -2,6 +2,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 import type { Comment } from '@/types/pull-request-details'
 
+import { pullRequestSnapshotReceived } from './pull-request-snapshot-received'
 import { baseOf, replaceForPullRequest } from './reuse-unchanged'
 
 export interface CommentsState {
@@ -9,6 +10,29 @@ export interface CommentsState {
 }
 
 const initialState: CommentsState = { items: [] }
+
+function setCommentsForPullRequest(
+  state: CommentsState,
+  pullRequestId: string,
+  items: Comment[]
+): void {
+  const base = baseOf(state.items)
+
+  // Preserve optimistic comments (temp- prefixed IDs).
+  const optimisticComments = base.filter(
+    (item) =>
+      item.pullRequestId === pullRequestId && item.id.startsWith('temp-')
+  )
+
+  const next = replaceForPullRequest(base, pullRequestId, [
+    ...items,
+    ...optimisticComments
+  ])
+
+  if (next !== base) {
+    state.items = [...next]
+  }
+}
 
 const commentsSlice = createSlice({
   name: 'comments',
@@ -68,24 +92,21 @@ const commentsSlice = createSlice({
       state,
       action: PayloadAction<{ items: Comment[]; pullRequestId: string }>
     ) {
-      const { items, pullRequestId } = action.payload
-      const base = baseOf(state.items)
-
-      // Preserve optimistic comments (temp- prefixed IDs).
-      const optimisticComments = base.filter(
-        (item) =>
-          item.pullRequestId === pullRequestId && item.id.startsWith('temp-')
+      setCommentsForPullRequest(
+        state,
+        action.payload.pullRequestId,
+        action.payload.items
       )
-
-      const next = replaceForPullRequest(base, pullRequestId, [
-        ...items,
-        ...optimisticComments
-      ])
-
-      if (next !== base) {
-        state.items = [...next]
-      }
     }
+  },
+  extraReducers: (builder) => {
+    builder.addCase(pullRequestSnapshotReceived, (state, action) => {
+      setCommentsForPullRequest(
+        state,
+        action.payload.pullRequestId,
+        action.payload.snapshot.comments
+      )
+    })
   }
 })
 

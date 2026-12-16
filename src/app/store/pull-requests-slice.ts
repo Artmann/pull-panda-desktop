@@ -2,6 +2,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 import type { PullRequest } from '@/types/pull-request'
 
+import { pullRequestSnapshotReceived } from './pull-request-snapshot-received'
 import { baseOf, isSameRecord, reuseUnchanged } from './reuse-unchanged'
 import { syncStatusActions } from './sync-status-slice'
 
@@ -16,6 +17,23 @@ export interface PullRequestsState {
 const initialState: PullRequestsState = {
   items: [],
   listSynced: false
+}
+
+function upsertPullRequest(
+  state: PullRequestsState,
+  pullRequest: PullRequest
+): void {
+  const index = state.items.findIndex((item) => item.id === pullRequest.id)
+
+  if (index === -1) {
+    state.items.push(pullRequest)
+
+    return
+  }
+
+  if (!isSameRecord(baseOf(state.items)[index], pullRequest)) {
+    state.items[index] = pullRequest
+  }
 }
 
 const pullRequestsSlice = createSlice({
@@ -51,20 +69,18 @@ const pullRequestsSlice = createSlice({
     },
 
     upsertItem(state, action: PayloadAction<PullRequest>) {
-      const index = state.items.findIndex(
-        (pullRequest) => pullRequest.id === action.payload.id
-      )
-
-      if (index >= 0) {
-        if (!isSameRecord(baseOf(state.items)[index], action.payload)) {
-          state.items[index] = action.payload
-        }
-      } else {
-        state.items.push(action.payload)
-      }
+      upsertPullRequest(state, action.payload)
     }
   },
   extraReducers: (builder) => {
+    builder.addCase(pullRequestSnapshotReceived, (state, action) => {
+      const { pullRequest } = action.payload.snapshot
+
+      if (pullRequest) {
+        upsertPullRequest(state, pullRequest)
+      }
+    })
+
     // The main process reports a successful sync only after it has sent the
     // list, so an idle status with a sync time means the list is loaded even
     // when it was empty and no list was sent.

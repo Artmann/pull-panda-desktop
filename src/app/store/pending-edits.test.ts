@@ -132,6 +132,53 @@ describe('keepPendingEdits', () => {
     ).toEqual({ data: review, pullRequestId: 'pr_2', type: 'pending-review' })
   })
 
+  it('keeps every saving field inside a pull request snapshot', () => {
+    markPending([
+      pendingFields.pullRequest('pr_1', 'body'),
+      pendingFields.comment('c_1', 'body'),
+      pendingFields.reviewThread('RT_1', 'isResolved'),
+      pendingFields.reviewThread('RT_1', 'resolvedByLogin'),
+      pendingFields.pendingReview('pr_1')
+    ])
+
+    const event = keepPendingEdits(
+      {
+        data: {
+          checks: [],
+          comments: [{ ...comment, body: '- [ ] Reply' }],
+          commits: [],
+          files: [],
+          pendingReview: null,
+          pullRequest: { ...pullRequest, body: '- [ ] Ship it' },
+          reactions: [],
+          reviews: [],
+          reviewThreads: [
+            { ...thread, isResolved: false, resolvedByLogin: null }
+          ]
+        },
+        pullRequestId: 'pr_1',
+        type: 'pull-request-snapshot'
+      },
+      state
+    )
+
+    expect(event).toEqual({
+      data: {
+        checks: [],
+        comments: [comment],
+        commits: [],
+        files: [],
+        pendingReview: review,
+        pullRequest,
+        reactions: [],
+        reviews: [],
+        reviewThreads: [thread]
+      },
+      pullRequestId: 'pr_1',
+      type: 'pull-request-snapshot'
+    })
+  })
+
   it('passes updates through when nothing is saving', () => {
     const event = {
       data: [{ ...pullRequest, body: 'From GitHub' }],

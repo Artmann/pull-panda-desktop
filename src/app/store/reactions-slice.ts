@@ -10,7 +10,7 @@ export type ReactionsState = PullRequestItemsState<CommentReaction>
 const reactionsSlice = createPullRequestItemsSlice<
   CommentReaction,
   'reactions'
->('reactions')
+>('reactions', (snapshot) => snapshot.reactions)
 
 export const reactionsActions = reactionsSlice.actions
 export default reactionsSlice.reducer
