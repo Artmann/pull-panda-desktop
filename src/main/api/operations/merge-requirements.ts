@@ -468,7 +468,7 @@ async function fetchBranchProtection(
   const cacheKey = `${owner}/${repo}/${branch}`
   const cached = branchProtectionCache.get(cacheKey)
 
-  if (cached !== null) {
+  if (cached !== undefined) {
     return cached
   }
 

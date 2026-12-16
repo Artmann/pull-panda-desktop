@@ -3,20 +3,22 @@ interface CacheEntry<T> {
   value: T
 }
 
+// A miss is `undefined`, so a cached `null` (a known absence, such as a
+// branch without protection) is reused until it expires.
 export class MemoryCache<T> {
   private entries = new Map<string, CacheEntry<T>>()
 
-  get(key: string): T | null {
+  get(key: string): T | undefined {
     const entry = this.entries.get(key)
 
     if (!entry) {
-      return null
+      return
     }
 
     if (Date.now() > entry.expiresAt) {
       this.entries.delete(key)
 
-      return null
+      return
     }
 
     return entry.value
