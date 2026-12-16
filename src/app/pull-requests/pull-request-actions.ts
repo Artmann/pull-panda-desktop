@@ -10,6 +10,7 @@ import {
   updatePullRequestHidden,
   type MergeOptions
 } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import type { AppDispatch } from '@/app/store'
 import { mergeOptionsActions } from '@/app/store/merge-options-slice'
@@ -39,6 +40,7 @@ export function closePullRequest({
       dispatch(
         pullRequestsActions.upsertItem({ ...pullRequest, state: 'CLOSED' })
       ),
+    pendingFields: [pendingFields.pullRequest(pullRequest.id, 'state')],
     request: () =>
       updatePullRequest({
         owner: pullRequest.repositoryOwner,
@@ -65,6 +67,7 @@ export function reopenPullRequest({
       dispatch(
         pullRequestsActions.upsertItem({ ...pullRequest, state: 'OPEN' })
       ),
+    pendingFields: [pendingFields.pullRequest(pullRequest.id, 'state')],
     request: () =>
       updatePullRequest({
         owner: pullRequest.repositoryOwner,
@@ -175,6 +178,7 @@ export function setPullRequestHidden({
           hiddenAt: hidden ? new Date().toISOString() : null
         })
       ),
+    pendingFields: [pendingFields.pullRequest(pullRequest.id, 'hiddenAt')],
     request: () => updatePullRequestHidden(pullRequest.id, hidden),
     commit: (updated) => {
       dispatch(pullRequestsActions.upsertItem(updated))

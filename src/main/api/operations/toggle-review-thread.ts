@@ -8,6 +8,10 @@ import {
 } from '../../../sync/schemas/github-graphql'
 import { Database } from '../../../sync/services/database'
 import { GitHubGraphQL } from '../../../sync/services/github-graphql'
+import {
+  localWriteKeys,
+  trackLocalWrite
+} from '../../../sync/shared/local-writes'
 import { Repository } from '../../services/repository'
 import { broadcastPullRequestResourceEvents } from '../../send-resource-events'
 
@@ -106,38 +110,55 @@ const storeThreadResolution = (
     return result
   })
 
+// Tracked so a sync that fetched the threads before the change does not write
+// the old resolution back.
+const trackResolutionWrite = <A, E, R>(
+  input: ToggleReviewThreadInput,
+  effect: Effect.Effect<A, E, R>
+) =>
+  trackLocalWrite(
+    [localWriteKeys.reviewThreadResolution(input.threadId)],
+    effect
+  )
+
 export const resolveReviewThread = (input: ToggleReviewThreadInput) =>
-  Effect.gen(function* () {
-    const graphql = yield* GitHubGraphQL
+  trackResolutionWrite(
+    input,
+    Effect.gen(function* () {
+      const graphql = yield* GitHubGraphQL
 
-    const response = yield* graphql.query(
-      resolveMutation,
-      { threadId: input.threadId },
-      ResolveThreadResponseSchema,
-      { priority: 'user' }
-    )
+      const response = yield* graphql.query(
+        resolveMutation,
+        { threadId: input.threadId },
+        ResolveThreadResponseSchema,
+        { priority: 'user' }
+      )
 
-    return yield* storeThreadResolution(
-      'resolveReviewThread.update',
-      input,
-      response.resolveReviewThread.thread
-    )
-  })
+      return yield* storeThreadResolution(
+        'resolveReviewThread.update',
+        input,
+        response.resolveReviewThread.thread
+      )
+    })
+  )
 
 export const unresolveReviewThread = (input: ToggleReviewThreadInput) =>
-  Effect.gen(function* () {
-    const graphql = yield* GitHubGraphQL
+  trackResolutionWrite(
+    input,
+    Effect.gen(function* () {
+      const graphql = yield* GitHubGraphQL
 
-    const response = yield* graphql.query(
-      unresolveMutation,
-      { threadId: input.threadId },
-      UnresolveThreadResponseSchema,
-      { priority: 'user' }
-    )
+      const response = yield* graphql.query(
+        unresolveMutation,
+        { threadId: input.threadId },
+        UnresolveThreadResponseSchema,
+        { priority: 'user' }
+      )
 
-    return yield* storeThreadResolution(
-      'unresolveReviewThread.update',
-      input,
-      response.unresolveReviewThread.thread
-    )
-  })
+      return yield* storeThreadResolution(
+        'unresolveReviewThread.update',
+        input,
+        response.unresolveReviewThread.thread
+      )
+    })
+  )

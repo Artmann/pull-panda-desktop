@@ -33,6 +33,7 @@ import {
 } from '@/app/components/ui/card'
 import { Separator } from '@/app/components/ui/separator'
 import { resolveReviewThread, unresolveReviewThread } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
 import { reviewThreadsActions } from '@/app/store/review-threads-slice'
@@ -311,6 +312,10 @@ export const ResolveThreadButton = memo(function ResolveThreadButton({
             resolvedByLogin: wasResolved ? null : previousResolvedByLogin
           })
         ),
+      pendingFields: [
+        pendingFields.reviewThread(thread.gitHubId, 'isResolved'),
+        pendingFields.reviewThread(thread.gitHubId, 'resolvedByLogin')
+      ],
       request: () =>
         action({
           owner: pullRequest.repositoryOwner,

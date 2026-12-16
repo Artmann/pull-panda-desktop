@@ -1,6 +1,7 @@
 import { toast } from 'sonner'
 
 import { deleteReview, submitReview } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import type { AppDispatch } from '@/app/store'
 import {
@@ -86,6 +87,7 @@ export function submitPendingReview({
         })
       )
     },
+    pendingFields: [pendingFields.pendingReview(pullRequest.id)],
     request: () =>
       submitReview({
         body: reviewBody || undefined,
@@ -167,6 +169,7 @@ export function cancelPendingReview({
         pendingReviewsActions.clearReview({ pullRequestId: pullRequest.id })
       )
     },
+    pendingFields: [pendingFields.pendingReview(pullRequest.id)],
     request: () =>
       deleteReview({
         owner: pullRequest.repositoryOwner,

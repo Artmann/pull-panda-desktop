@@ -108,7 +108,7 @@ export const updateComment = (input: UpdateCommentInput) =>
     // Tracked so a sync that fetched the comment before this lands does not
     // write the old body back over it.
     return yield* trackLocalWrite(
-      localWriteKeys.comment(comment.gitHubId),
+      [localWriteKeys.comment(comment.gitHubId)],
       sendAndStore(input, comment, commentNumericId)
     )
   })

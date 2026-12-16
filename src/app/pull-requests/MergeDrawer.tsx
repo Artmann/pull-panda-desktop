@@ -16,6 +16,7 @@ import {
 import { Textarea } from '@/app/components/ui/textarea'
 import { mergePullRequest } from '@/app/lib/api'
 import type { MergeOptions } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import { cn } from '@/app/lib/utils'
 import { BranchSyncActions } from '@/app/pull-requests/components/BranchSyncActions'
@@ -468,6 +469,10 @@ function useExecuteMerge(
 
         onClose()
       },
+      pendingFields: [
+        pendingFields.pullRequest(pullRequest.id, 'mergedAt'),
+        pendingFields.pullRequest(pullRequest.id, 'state')
+      ],
       request: () =>
         mergePullRequest({
           ...(method === 'squash' && { commitMessage, commitTitle }),

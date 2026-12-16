@@ -1,6 +1,7 @@
 import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { pendingFieldsOf } from './pending-fields'
 import { runSerialMutation } from './run-serial-mutation'
 
 vi.mock('sonner', () => ({
@@ -31,6 +32,7 @@ function setup() {
       },
       errorMessage: 'failed',
       key,
+      pendingFields: [{ entity: key, field: 'body' }],
       optimistic: () => {
         store = value
         events.push(`optimistic ${value}`)
@@ -142,5 +144,32 @@ describe('runSerialMutation', () => {
       'optimistic C',
       'request C'
     ])
+  })
+
+  it('keeps the fields pending until the whole burst settles', async () => {
+    const { mutate, pending } = setup()
+
+    mutate('B', 'body:3')
+    mutate('C', 'body:3')
+
+    pending[0].resolve('B')
+    await flush()
+
+    expect(pendingFieldsOf('body:3')).toEqual(['body'])
+
+    pending[1].resolve('C')
+    await flush()
+
+    expect(pendingFieldsOf('body:3')).toEqual([])
+  })
+
+  it('releases the fields when the burst fails', async () => {
+    const { mutate, pending } = setup()
+
+    mutate('B', 'body:4')
+    pending[0].reject(new Error('Nope'))
+    await flush()
+
+    expect(pendingFieldsOf('body:4')).toEqual([])
   })
 })

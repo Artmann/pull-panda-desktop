@@ -1,5 +1,7 @@
 import { toast } from 'sonner'
 
+import { registerPendingFields, type PendingField } from './pending-fields'
+
 interface OptimisticMutation<Response> {
   // Apply the optimistic store update synchronously, before the request fires.
   optimistic: () => void
@@ -7,6 +9,9 @@ interface OptimisticMutation<Response> {
   request: () => Promise<Response>
   // Reconcile the store with the server response on success.
   commit?: (response: Response) => void
+  // The fields the mutation changes. Until it settles, sync events keep the
+  // local value of these fields rather than flicking back to the old one.
+  pendingFields?: ReadonlyArray<PendingField>
   // Revert the optimistic update when the request fails.
   rollback: () => void
   // Runs after the request settles, on both success and failure — use to reset a
@@ -24,6 +29,8 @@ interface OptimisticMutation<Response> {
 export function runOptimisticMutation<Response>(
   mutation: OptimisticMutation<Response>
 ): void {
+  const release = registerPendingFields(mutation.pendingFields ?? [])
+
   mutation.optimistic()
 
   mutation
@@ -40,6 +47,7 @@ export function runOptimisticMutation<Response>(
       toast.error(message)
     })
     .finally(() => {
+      release()
       mutation.settled?.()
     })
 }

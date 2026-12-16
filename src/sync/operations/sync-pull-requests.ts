@@ -21,7 +21,7 @@ import {
 import type { ProbeEntry, RelationFlags, SyncResult } from '../schemas/domain'
 import { Database } from '../services/database'
 import { GitHubGraphQL } from '../services/github-graphql'
-import { hasLocalWriteSince, localWriteKeys } from '../shared/local-writes'
+import { withoutLocallyWrittenColumns } from '../shared/local-writes'
 import { deletePullRequestData } from './delete-pull-request'
 
 const hydrationBatchSize = 25
@@ -283,51 +283,50 @@ function transformNode(
   }
 }
 
-// `fetchedAt` is when the request for `record` went out. If the user edited
-// the pull request in the app since, the stored title and body are newer than
-// the fetched ones, so they are kept.
+// `fetchedAt` is when the request for `record` went out. If the user changed
+// the pull request in the app since, the stored values of the fields they
+// changed are newer than the fetched ones, so they are kept.
 const persistPullRequest = (record: NewPullRequest, fetchedAt: number) =>
   Effect.gen(function* () {
     const database = yield* Database
-
-    const editedText = hasLocalWriteSince(
-      localWriteKeys.pullRequest(record.id),
-      fetchedAt
-    )
-      ? {}
-      : { body: record.body, bodyHtml: record.bodyHtml, title: record.title }
 
     yield* database.use('persistPullRequest', (db) => {
       db.insert(pullRequests)
         .values(record)
         .onConflictDoUpdate({
           target: pullRequests.id,
-          set: {
-            ...editedText,
-            number: record.number,
-            headRefName: record.headRefName,
-            baseRefName: record.baseRefName,
-            state: record.state,
-            url: record.url,
-            repositoryOwner: record.repositoryOwner,
-            repositoryName: record.repositoryName,
-            authorLogin: record.authorLogin,
-            authorAvatarUrl: record.authorAvatarUrl,
-            createdAt: record.createdAt,
-            updatedAt: record.updatedAt,
-            closedAt: record.closedAt,
-            mergedAt: record.mergedAt,
-            isDraft: record.isDraft,
-            isAuthor: record.isAuthor,
-            isAssignee: record.isAssignee,
-            isReviewer: record.isReviewer,
-            labels: record.labels,
-            assignees: record.assignees,
-            requestedReviewers: record.requestedReviewers,
-            reviewDecision: record.reviewDecision,
-            fingerprint: record.fingerprint,
-            syncedAt: record.syncedAt
-          }
+          set: withoutLocallyWrittenColumns(
+            {
+              body: record.body,
+              bodyHtml: record.bodyHtml,
+              title: record.title,
+              number: record.number,
+              headRefName: record.headRefName,
+              baseRefName: record.baseRefName,
+              state: record.state,
+              url: record.url,
+              repositoryOwner: record.repositoryOwner,
+              repositoryName: record.repositoryName,
+              authorLogin: record.authorLogin,
+              authorAvatarUrl: record.authorAvatarUrl,
+              createdAt: record.createdAt,
+              updatedAt: record.updatedAt,
+              closedAt: record.closedAt,
+              mergedAt: record.mergedAt,
+              isDraft: record.isDraft,
+              isAuthor: record.isAuthor,
+              isAssignee: record.isAssignee,
+              isReviewer: record.isReviewer,
+              labels: record.labels,
+              assignees: record.assignees,
+              requestedReviewers: record.requestedReviewers,
+              reviewDecision: record.reviewDecision,
+              fingerprint: record.fingerprint,
+              syncedAt: record.syncedAt
+            },
+            record.id,
+            fetchedAt
+          )
         })
         .run()
     })
@@ -809,6 +808,7 @@ export const syncStalePullRequests = (
       `Found ${stale.length} stale PRs still marked OPEN locally`
     )
 
+    const fetchedAt = Date.now()
     const hydrated = yield* hydratePullRequestNodes(stale)
 
     for (const failure of hydrated.failures) {
@@ -838,21 +838,27 @@ export const syncStalePullRequests = (
 
       yield* database.use('syncStale.update', (db) => {
         db.update(pullRequests)
-          .set({
-            state: node.state,
-            closedAt: node.closedAt,
-            mergedAt: node.mergedAt,
-            updatedAt: node.updatedAt,
-            // A stale-but-still-open PR did not appear in any of the three
-            // viewer-scoped search probes (author/assignee/review-requested),
-            // so by definition the viewer is no longer in any of those
-            // relations. Reset the flags so the PR drops out of those filters
-            // instead of lingering with outdated relation state.
-            isAuthor: false,
-            isAssignee: false,
-            isReviewer: false,
-            syncedAt: now
-          })
+          .set(
+            withoutLocallyWrittenColumns(
+              {
+                state: node.state,
+                closedAt: node.closedAt,
+                mergedAt: node.mergedAt,
+                updatedAt: node.updatedAt,
+                // A stale-but-still-open PR did not appear in any of the three
+                // viewer-scoped search probes (author/assignee/review-requested),
+                // so by definition the viewer is no longer in any of those
+                // relations. Reset the flags so the PR drops out of those filters
+                // instead of lingering with outdated relation state.
+                isAuthor: false,
+                isAssignee: false,
+                isReviewer: false,
+                syncedAt: now
+              },
+              id,
+              fetchedAt
+            )
+          )
           .where(eq(pullRequests.id, id))
           .run()
       })
