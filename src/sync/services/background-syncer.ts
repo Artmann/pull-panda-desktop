@@ -10,6 +10,11 @@ import {
   interruptAllInFlightDetails,
   syncPullRequestDetails
 } from '../operations/sync-pull-request-details'
+import {
+  isFinishedState,
+  planActiveChecksSync,
+  type ActivePullRequest
+} from './active-pull-requests'
 import { Database } from './database'
 import { EtagStore } from './etag-store'
 import { GitHubGraphQL } from './github-graphql'
@@ -30,12 +35,6 @@ const activeWithoutRunningChecksIntervalMs = {
   foreground: 10_000
 }
 const idleTickMs = 1000
-
-interface ActivePullRequest {
-  id: string
-  lastSyncedAt: number
-  hasRunningChecks: boolean
-}
 
 interface FocusedPullRequest {
   id: string
@@ -311,7 +310,17 @@ export const BackgroundSyncerLive: Layer.Layer<
 
     const runActiveChecksSync = Effect.gen(function* () {
       const state = yield* Ref.get(stateRef)
-      const now = Date.now()
+
+      const plan = planActiveChecksSync({
+        activePullRequests: state.activePullRequests,
+        focusedPullRequestId: state.focusedPullRequest?.id ?? null,
+        intervals: {
+          withRunningChecks: activeWithRunningChecksIntervalMs,
+          withoutRunningChecks: activeWithoutRunningChecksIntervalMs
+        },
+        isWindowFocused: state.isWindowFocused,
+        now: Date.now()
+      })
 
       const candidates: Array<{
         activePr: ActivePullRequest
@@ -321,19 +330,10 @@ export const BackgroundSyncerLive: Layer.Layer<
         repositoryName: string
       }> = []
 
-      const removableIds: string[] = []
+      const removableIds = [...plan.expiredIds]
 
-      for (const [pullRequestId, activePr] of state.activePullRequests) {
-        const interval = intervalFor(
-          activePr.hasRunningChecks
-            ? activeWithRunningChecksIntervalMs
-            : activeWithoutRunningChecksIntervalMs,
-          state
-        )
-
-        if (now - activePr.lastSyncedAt < interval) {
-          continue
-        }
+      for (const pullRequestId of plan.dueIds) {
+        const activePr = state.activePullRequests.get(pullRequestId)
 
         const row = yield* database
           .use('backgroundSyncer.active.lookup', (db) =>
@@ -345,7 +345,9 @@ export const BackgroundSyncerLive: Layer.Layer<
           )
           .pipe(Effect.catchAll(() => Effect.succeed(undefined)))
 
-        if (!row) {
+        // Merged and closed pull requests don't get new check runs worth
+        // polling for.
+        if (!activePr || !row || isFinishedState(row.state)) {
           removableIds.push(pullRequestId)
           continue
         }
@@ -418,44 +420,61 @@ export const BackgroundSyncerLive: Layer.Layer<
 
       markPullRequestActive: (pullRequestId) =>
         Effect.gen(function* () {
-          let changed = false
+          let added = false
 
           yield* Ref.update(stateRef, (current) => {
-            if (current.activePullRequests.has(pullRequestId)) {
-              return current
-            }
-
-            changed = true
-
             const next = new Map(current.activePullRequests)
+            const existing = next.get(pullRequestId)
+
+            added = !existing
 
             next.set(pullRequestId, {
+              hasRunningChecks: existing?.hasRunningChecks ?? false,
               id: pullRequestId,
-              lastSyncedAt: 0,
-              hasRunningChecks: false
+              lastSyncedAt: existing?.lastSyncedAt ?? 0,
+              lastViewedAt: Date.now()
             })
 
             return { ...current, activePullRequests: next }
           })
 
-          if (changed) {
+          if (added) {
             yield* updateActiveIdsSnapshot
           }
         }),
 
+      // Switching focus counts as viewing both the pull request being left
+      // and the one being opened, so neither expires straight away.
       setFocusedPullRequest: (pullRequestId) =>
         Ref.update(stateRef, (current) => {
-          if (pullRequestId === null) {
-            return { ...current, focusedPullRequest: null }
+          const previousId = current.focusedPullRequest?.id ?? null
+
+          if (previousId === pullRequestId) {
+            return current
           }
 
-          if (current.focusedPullRequest?.id === pullRequestId) {
-            return current
+          const now = Date.now()
+          const activePullRequests = new Map(current.activePullRequests)
+
+          for (const id of [previousId, pullRequestId]) {
+            const existing =
+              id === null ? undefined : activePullRequests.get(id)
+
+            if (existing) {
+              activePullRequests.set(existing.id, {
+                ...existing,
+                lastViewedAt: now
+              })
+            }
           }
 
           return {
             ...current,
-            focusedPullRequest: { id: pullRequestId, lastSyncedAt: 0 }
+            activePullRequests,
+            focusedPullRequest:
+              pullRequestId === null
+                ? null
+                : { id: pullRequestId, lastSyncedAt: 0 }
           }
         }),
 
