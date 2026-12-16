@@ -82,4 +82,98 @@ describe('renderMarkdown', () => {
     ).toEqual(newest.id)
     expect(renderMarkdown({ content: '# Entry 0' }).id).not.toEqual(oldest.id)
   })
+
+  describe('sanitising', () => {
+    function renderHtml(content: string): string {
+      return renderToContainer(renderMarkdown({ content }).element).innerHTML
+    }
+
+    it.each([
+      [
+        'forms',
+        '<form action="https://evil.test"><button>Go</button></form>',
+        '<form'
+      ],
+      ['scripts', '<script>window.pwned = true</script>', 'pwned'],
+      ['iframes', '<iframe src="https://evil.test"></iframe>', '<iframe'],
+      [
+        'meta refreshes',
+        '<meta http-equiv="refresh" content="0;url=https://evil.test">',
+        '<meta'
+      ],
+      [
+        'event handlers',
+        '<img src="https://x.test/a.png" onerror="alert(1)">',
+        'onerror'
+      ],
+      [
+        'javascript: links',
+        '<a href="javascript:alert(1)">click</a>',
+        'javascript:'
+      ],
+      [
+        'javascript: markdown links',
+        '[click](javascript:alert(1))',
+        'javascript:'
+      ],
+      ['inline styles', '<div style="position:fixed">x</div>', 'position:fixed']
+    ])('strips %s', (_name, content, forbidden) => {
+      expect(renderHtml(content).includes(forbidden)).toEqual(false)
+    })
+
+    it('keeps numbered task list checkboxes', () => {
+      const container = renderToContainer(
+        renderMarkdown({ content: '- [ ] one\n- [x] two\n' }).element
+      )
+      const checkboxes = Array.from(
+        container.querySelectorAll('input[type="checkbox"]')
+      ).map((input) => ({
+        checked: (input as HTMLInputElement).checked,
+        taskIndex: input.getAttribute('data-task-index')
+      }))
+
+      expect(checkboxes).toEqual([
+        { checked: false, taskIndex: '0' },
+        { checked: true, taskIndex: '1' }
+      ])
+    })
+
+    it('keeps details, images, tables and code blocks', () => {
+      const container = renderToContainer(
+        renderMarkdown({
+          content: [
+            '<details><summary>More</summary>Hidden</details>',
+            '',
+            '<img src="https://example.com/a.png" alt="A" width="100">',
+            '',
+            '| a | b |',
+            '| - | - |',
+            '| 1 | 2 |',
+            '',
+            '```ts',
+            'const answer = 42',
+            '```'
+          ].join('\n')
+        }).element
+      )
+
+      expect({
+        code: container.querySelector('pre')?.textContent?.trim(),
+        details: container.querySelector('details summary')?.textContent,
+        image: {
+          alt: container.querySelector('img')?.getAttribute('alt'),
+          src: container.querySelector('img')?.getAttribute('src'),
+          width: container.querySelector('img')?.getAttribute('width')
+        },
+        tableCells: Array.from(container.querySelectorAll('td')).map(
+          (cell) => cell.textContent
+        )
+      }).toEqual({
+        code: 'const answer = 42',
+        details: 'More',
+        image: { alt: 'A', src: 'https://example.com/a.png', width: '100' },
+        tableCells: ['1', '2']
+      })
+    })
+  })
 })
