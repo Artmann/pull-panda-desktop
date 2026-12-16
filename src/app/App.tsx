@@ -226,7 +226,7 @@ function AppShell({
             class — it scrolls with `overflow-y-auto` instead.
           */}
           <div className="flex-1 min-w-0 overflow-auto">
-            <ErrorBoundary>
+            <ErrorBoundary resetKey={pathname}>
               {isAuthenticated && <RouteRestorer />}
 
               <AppRoutes
