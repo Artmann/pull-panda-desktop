@@ -61,7 +61,7 @@ const trackedOperation = (
 })
 
 describe('sync-pull-request-details orchestration', () => {
-  it('short-circuits when an operation returns NotFoundError', async () => {
+  it('short-circuits when a pull request endpoint returns NotFoundError', async () => {
     const counter = Ref.unsafeMake<ReadonlyArray<string>>([])
 
     const operations: ReadonlyArray<NamedOperation> = [
@@ -69,7 +69,13 @@ describe('sync-pull-request-details orchestration', () => {
       trackedOperation(
         'Commits',
         counter,
-        Effect.fail(new NotFoundError({ route: 'commits', resourceId: null }))
+        Effect.fail(
+          new SyncDetailFailedError({
+            operation: 'commits',
+            pullRequestId: params.pullRequestId,
+            cause: new NotFoundError({ route: 'commits', resourceId: null })
+          })
+        )
       ),
       trackedOperation('Files', counter, Effect.void),
       trackedOperation('Reviews', counter, Effect.void)
@@ -111,6 +117,38 @@ describe('sync-pull-request-details orchestration', () => {
 
     expect(result.notFound).toEqual(true)
     expect(calls).toEqual(['Reviews'])
+  })
+
+  it('reports a 404 from a child resource as an error, not a missing pull request', async () => {
+    const counter = Ref.unsafeMake<ReadonlyArray<string>>([])
+
+    const reactionsMissing = new SyncDetailFailedError({
+      operation: 'issue_comment_reactions',
+      pullRequestId: params.pullRequestId,
+      cause: new NotFoundError({ route: 'reactions', resourceId: null })
+    })
+
+    const checksMissing = new SyncDetailFailedError({
+      operation: 'checks',
+      pullRequestId: params.pullRequestId,
+      cause: new NotFoundError({ route: 'check-runs', resourceId: null })
+    })
+
+    const operations: ReadonlyArray<NamedOperation> = [
+      trackedOperation('Comments', counter, Effect.fail(reactionsMissing)),
+      trackedOperation('Checks', counter, Effect.fail(checksMissing)),
+      trackedOperation('Files', counter, Effect.void)
+    ]
+
+    const result = await Effect.runPromise(
+      Effect.provide(runDetailsWithOperations(params, operations), TestLayer)
+    )
+
+    const calls = await Effect.runPromise(Ref.get(counter))
+
+    expect(result.notFound).toEqual(false)
+    expect(result.errors.length).toEqual(2)
+    expect(calls).toEqual(['Comments', 'Checks', 'Files'])
   })
 
   it('accumulates non-fatal failures across operations', async () => {

@@ -7,6 +7,7 @@ import {
   type Comment,
   type CommentReaction
 } from '../../database/schema'
+import { NotFoundError } from '../errors'
 import { Database } from '../services/database'
 import { GitHubRest } from '../services/github-rest'
 import { collectLiterals } from './__test-helpers__/sql-introspection'
@@ -147,6 +148,9 @@ interface RestPlan {
     number,
     ReadonlyArray<ReadonlyArray<ReactionResponseEntry>>
   >
+  // Comments whose reactions endpoint answers 404, as when the comment was
+  // deleted after the list was read.
+  deletedCommentNumericIds?: ReadonlySet<number>
 }
 
 const makeRestLayer = (plan: RestPlan, fetchedRoutes: Ref.Ref<string[]>) =>
@@ -164,6 +168,12 @@ const makeRestLayer = (plan: RestPlan, fetchedRoutes: Ref.Ref<string[]>) =>
 
         if (route.includes('/reactions')) {
           const commentId = params.comment_id as number
+
+          if (plan.deletedCommentNumericIds?.has(commentId) === true) {
+            return yield* Effect.fail(
+              new NotFoundError({ route, resourceId: null })
+            )
+          }
           const pages = plan.reactionsByCommentNumericId.get(commentId) ?? []
           const slice = pages[page - 1] ?? []
 
@@ -474,5 +484,66 @@ describe('syncComments', () => {
           entry.table === 'commentReactions' && entry.set.deletedAt !== null
       )
     ).toEqual(true)
+  })
+
+  it('skips a comment whose reactions return 404 instead of failing', async () => {
+    const log: MutationLog = { inserts: [], updates: [] }
+    const fetched = Ref.unsafeMake<string[]>([])
+
+    const seed: SeedRows = {
+      comments: [
+        seededComment({ id: 'c1', gitHubId: 'IC_1', gitHubNumericId: 11 })
+      ],
+      reactionsByCommentId: new Map([
+        ['c1', [seededReaction({ id: 'r_old', commentId: 'c1' })]]
+      ])
+    }
+
+    const apiComments: ReadonlyArray<IssueCommentResponseEntry> = [
+      {
+        id: 11,
+        node_id: 'IC_1',
+        body: 'body',
+        html_url: 'https://github.com/octocat/demo/pull/42#issuecomment-11',
+        user: {
+          login: 'octocat',
+          avatar_url: 'https://example.com/a.png',
+          id: 1
+        },
+        created_at: '2026-02-01T00:00:00Z',
+        updated_at: '2026-02-01T00:00:00Z',
+        reactions: {
+          url: 'https://api.github.com/.../reactions',
+          total_count: 1
+        }
+      }
+    ]
+
+    const outcome = await Effect.runPromise(
+      Effect.either(
+        Effect.provide(
+          syncComments(params),
+          Layer.mergeAll(
+            makeDatabaseLayer(seed, log),
+            makeRestLayer(
+              {
+                issueComments: [apiComments],
+                reactionsByCommentNumericId: new Map(),
+                deletedCommentNumericIds: new Set([11])
+              },
+              fetched
+            )
+          )
+        )
+      )
+    )
+
+    expect(outcome._tag).toEqual('Right')
+    expect(
+      log.inserts.filter((entry) => entry.table === 'commentReactions')
+    ).toEqual([])
+    expect(
+      log.updates.filter((entry) => entry.table === 'commentReactions')
+    ).toEqual([])
   })
 })

@@ -202,6 +202,13 @@ const fetchReviewCommentReactions = (
     },
     ReactionsResponseSchema
   ).pipe(
+    Effect.map((result): ReadonlyArray<Reaction> | null =>
+      Option.isNone(result) ? [] : (result.value as ReadonlyArray<Reaction>)
+    ),
+    // The comment was deleted between listing it and reading its reactions.
+    // Skip it; the next comments sync removes it. This must not surface as a
+    // not-found error, which would delete the whole pull request.
+    Effect.catchTag('NotFoundError', () => Effect.succeed(null)),
     Effect.mapError(
       (cause) =>
         new SyncDetailFailedError({
@@ -209,9 +216,6 @@ const fetchReviewCommentReactions = (
           pullRequestId: params.pullRequestId,
           cause
         }) as SyncError
-    ),
-    Effect.map((result) =>
-      Option.isNone(result) ? [] : (result.value as ReadonlyArray<Reaction>)
     )
   )
 
@@ -361,6 +365,10 @@ const upsertReviewComments = (
         entry.item.reactions && entry.item.reactions.total_count > 0
           ? yield* fetchReviewCommentReactions(params, entry.item.id)
           : ([] as ReadonlyArray<Reaction>)
+
+      if (reactionsData === null) {
+        continue
+      }
 
       yield* database.use('syncReviews.reactions', (db) => {
         reconcileCommentReactions(db, {
