@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 
 import { openWithRecovery, writeFileAtomically } from './database-file'
 import * as schema from './schema'
+import { trackWrites } from './write-tracking'
 
 function isCliMode(): boolean {
   return process.env.PULLPANDA_CLI === '1'
@@ -81,7 +82,9 @@ export function getWasmPath(): string {
 
 let database: ReturnType<typeof drizzle> | null = null
 let sqliteInstance: SqlJsDatabase | null = null
-let savedTotalChanges: number | null = null
+// Set by every statement that may change data and cleared by a successful
+// save, so saves skip the export when nothing was written in between.
+let hasUnsavedChanges = false
 let openDatabasePath: string | null = null
 
 interface InitializeDatabaseOptions {
@@ -115,6 +118,10 @@ export async function initializeDatabase({
       const instance = contents
         ? new SQL.Database(contents)
         : new SQL.Database()
+
+      trackWrites(instance, () => {
+        hasUnsavedChanges = true
+      })
 
       try {
         const drizzleDatabase = drizzle(instance, { schema })
@@ -158,9 +165,7 @@ export function saveDatabase(): void {
 
   // Exporting serializes the whole database, which is wasted CPU and disk
   // work when nothing has been written since the last save.
-  const totalChanges = readTotalChanges(sqliteInstance)
-
-  if (totalChanges !== null && totalChanges === savedTotalChanges) {
+  if (!hasUnsavedChanges) {
     return
   }
 
@@ -169,24 +174,22 @@ export function saveDatabase(): void {
   fs.mkdirSync(path.dirname(openDatabasePath), { recursive: true })
   writeFileAtomically(openDatabasePath, data)
 
-  savedTotalChanges = totalChanges
-}
-
-// `total_changes()` counts every row inserted, updated or deleted since the
-// connection opened, so comparing it between saves tells us if anything was
-// written.
-function readTotalChanges(instance: SqlJsDatabase): number | null {
-  const result = instance.exec('SELECT total_changes()')
-  const value = result[0]?.values[0]?.[0]
-
-  return typeof value === 'number' ? value : null
+  // Statements run synchronously, so nothing can write between the export
+  // and this line.
+  hasUnsavedChanges = false
 }
 
 export function closeDatabase(): void {
   if (sqliteInstance) {
-    saveDatabase()
+    // A failed save must not stop the app from quitting.
+    try {
+      saveDatabase()
+    } catch (error) {
+      console.error('Failed to save the database on close:', error)
+    }
+
     sqliteInstance.close()
-    savedTotalChanges = null
+    hasUnsavedChanges = false
     sqliteInstance = null
   }
 
