@@ -18,6 +18,10 @@ const operationMocks = vi.hoisted(() => ({
   updatePullRequestBranch: vi.fn()
 }))
 
+vi.mock('../operations/merge-automation', () => operationMocks)
+vi.mock('../operations/merge-requirements', () => operationMocks)
+vi.mock('../operations/pull-request-reviewers', () => operationMocks)
+
 vi.mock('../operations/pull-requests', async () => {
   const { Effect } = await import('effect')
 

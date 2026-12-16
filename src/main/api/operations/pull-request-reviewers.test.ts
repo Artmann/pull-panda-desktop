@@ -13,7 +13,7 @@ import {
   createPullRequestFixture,
   createRepositoryStub
 } from './__test-helpers__/fixtures'
-import { addReviewers } from './pull-requests'
+import { addReviewers } from './pull-request-reviewers'
 
 const mocks = vi.hoisted(() => ({
   broadcastResourceUpdated: vi.fn(),
