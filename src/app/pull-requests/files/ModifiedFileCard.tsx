@@ -35,10 +35,27 @@ import { ImageFileView } from './ImageFileView'
 
 const emptyPendingComments: PendingReviewComment[] = []
 
-// Full file contents are cached per file id so scrolling a card out of the
-// virtualized list and back does not refetch. The cache is memory-only and
-// lives for the session.
+// Full file contents are cached so scrolling a card out of the virtualized
+// list and back does not refetch. The cache is memory-only and lives for the
+// session. It is keyed by what the contents were loaded for, not just the file
+// id: a new push keeps the id but changes the blob and the patch, and the old
+// contents would no longer line up with the diff.
 const fullFileCache = new Map<string, FullFileContents>()
+
+interface LoadedFullFile {
+  contents: FullFileContents
+  key: string
+}
+
+function getFullFileCacheKey(file: ModifiedFile): string {
+  return JSON.stringify([
+    file.id,
+    file.blobSha,
+    file.previousFilename,
+    file.status,
+    file.diffHunk
+  ])
+}
 
 interface ModifiedFileCardProps {
   eager?: boolean
@@ -63,10 +80,16 @@ export const ModifiedFileCard = memo(function ModifiedFileCard({
   const hasTextDiff = !isImagePath(filePath) && Boolean(file.diffHunk)
   const viewFileUrl = `https://github.com/${pullRequest.repositoryOwner}/${pullRequest.repositoryName}/blob/HEAD/${encodeURI(filePath)}`
 
-  const [fullFile, setFullFile] = useState<FullFileContents | null>(
-    () => fullFileCache.get(file.id) ?? null
+  const cacheKey = getFullFileCacheKey(file)
+  const [loadedFullFile, setLoadedFullFile] = useState<LoadedFullFile | null>(
+    null
   )
   const [isExpanding, setIsExpanding] = useState(false)
+
+  const fullFile =
+    loadedFullFile?.key === cacheKey
+      ? loadedFullFile.contents
+      : (fullFileCache.get(cacheKey) ?? null)
 
   const canExpand = hasTextDiff && !fullFile
 
@@ -78,12 +101,13 @@ export const ModifiedFileCard = memo(function ModifiedFileCard({
 
   const handleExpand = () => {
     expandFullFile({
+      cacheKey,
       file,
       fullFile,
       isExpanding,
       pullRequest,
-      setFullFile,
-      setIsExpanding
+      setIsExpanding,
+      setLoadedFullFile
     })
   }
 
@@ -197,19 +221,21 @@ function DiffQueuedFallback(): ReactElement {
 }
 
 function expandFullFile({
+  cacheKey,
   file,
   fullFile,
   isExpanding,
   pullRequest,
-  setFullFile,
-  setIsExpanding
+  setIsExpanding,
+  setLoadedFullFile
 }: {
+  cacheKey: string
   file: ModifiedFile
   fullFile: FullFileContents | null
   isExpanding: boolean
   pullRequest: PullRequest
-  setFullFile: (contents: FullFileContents) => void
   setIsExpanding: (isExpanding: boolean) => void
+  setLoadedFullFile: (loaded: LoadedFullFile) => void
 }): void {
   if (fullFile || isExpanding) {
     return
@@ -227,8 +253,8 @@ function expandFullFile({
     status: file.status
   })
     .then((contents) => {
-      fullFileCache.set(file.id, contents)
-      setFullFile(contents)
+      fullFileCache.set(cacheKey, contents)
+      setLoadedFullFile({ contents, key: cacheKey })
       setIsExpanding(false)
     })
     .catch((error: unknown) => {
