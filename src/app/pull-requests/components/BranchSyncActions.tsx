@@ -79,13 +79,10 @@ function UpdateBranchButton({
     })
       .then(() => {
         dispatch(mergeOptionsActions.clearForPullRequest(pullRequest.id))
-
-        return syncPullRequestDetails(pullRequest.id)
-      })
-      .then(() => {
         toast.success(
           'Branch updated with the latest changes from the base branch.'
         )
+        refreshPullRequest(pullRequest.id)
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : 'Unknown error'
@@ -113,6 +110,16 @@ function UpdateBranchButton({
       {isUpdating ? 'Updating branch…' : 'Update branch'}
     </Button>
   )
+}
+
+// The branch is already updated at this point, so a failed refresh must not
+// read as a failed update. The background sync picks the changes up later.
+function refreshPullRequest(pullRequestId: string): void {
+  syncPullRequestDetails(pullRequestId).catch(() => {
+    toast.error(
+      'Branch updated, but the pull request could not be refreshed. It will refresh on the next sync.'
+    )
+  })
 }
 
 function CopyConflictPromptButton({
