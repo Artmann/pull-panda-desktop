@@ -324,3 +324,113 @@ describe('FilesView', () => {
     )
   })
 })
+
+describe('FilesView after a file card remounts', () => {
+  // Collapsing the folder unmounts its file cards, just like scrolling them
+  // out of the virtualized list does.
+  async function remountFolder(name: RegExp) {
+    const folderButton = screen.getByRole('button', { name })
+
+    await act(async () => {
+      fireEvent.click(folderButton)
+    })
+
+    await act(async () => {
+      fireEvent.click(folderButton)
+    })
+  }
+
+  function renderFiles(files: ModifiedFile[]) {
+    return renderWithProviders(
+      <FilesView pullRequest={createFilesViewPullRequest()} />,
+      createTestStore({ modifiedFiles: files })
+    )
+  }
+
+  it('keeps a collapsed file collapsed', async () => {
+    await act(async () => {
+      renderFiles([
+        createMockModifiedFile({ diffHunk: null, filePath: 'src/index.ts' })
+      ])
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse file' }))
+    })
+
+    await remountFolder(/src/i)
+
+    expect({
+      body: screen.queryByText('No changes to display.'),
+      expand: screen.getAllByRole('button', { name: 'Expand file' }).length
+    }).toEqual({ body: null, expand: 1 })
+  })
+
+  it("keeps a file's own diff layout", async () => {
+    await act(async () => {
+      renderFiles([
+        createMockModifiedFile({
+          diffHunk: '@@ -1,3 +1,3 @@\n context\n-removed\n+added',
+          filePath: 'src/index.ts',
+          status: 'modified'
+        })
+      ])
+    })
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Switch this file to split view' })
+      )
+    })
+
+    await remountFolder(/src/i)
+
+    expect(
+      screen.getAllByRole('button', {
+        name: 'Switch this file to unified view'
+      }).length
+    ).toEqual(1)
+  })
+
+  it('shows an already rendered diff without queueing it again', async () => {
+    const idleCallbacks: IdleRequestCallback[] = []
+    const intersectionObserver = global.IntersectionObserver
+
+    // Without an intersection observer, lazy diffs wait for idle time only.
+    Reflect.deleteProperty(global, 'IntersectionObserver')
+    vi.stubGlobal(
+      'requestIdleCallback',
+      (callback: IdleRequestCallback): number => idleCallbacks.push(callback)
+    )
+    vi.stubGlobal('cancelIdleCallback', (): void => undefined)
+
+    try {
+      await act(async () => {
+        renderFiles(
+          Array.from({ length: 4 }, (_, index) =>
+            createMockModifiedFile({
+              diffHunk: `@@ -1 +1 @@\n-old-${index.toString()}\n+new`,
+              filePath: `src/file-${index.toString()}.ts`,
+              id: `f${index.toString()}`
+            })
+          )
+        )
+      })
+
+      expect(screen.getAllByText('Diff rendering queued.').length).toEqual(1)
+
+      await act(async () => {
+        for (const callback of idleCallbacks.splice(0)) {
+          callback({ didTimeout: false, timeRemaining: () => 10 })
+        }
+      })
+
+      await remountFolder(/src/i)
+
+      expect(screen.queryByText('Diff rendering queued.')).toEqual(null)
+    } finally {
+      global.IntersectionObserver = intersectionObserver
+      vi.unstubAllGlobals()
+    }
+  })
+})

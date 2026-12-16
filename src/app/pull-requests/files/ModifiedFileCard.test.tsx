@@ -30,6 +30,7 @@ import {
   createMockModifiedFile,
   createMockPullRequest
 } from '../__test-helpers__/pull-request-fixtures'
+import { defaultFileViewState } from './file-view-state'
 import { ModifiedFileCard } from './ModifiedFileCard'
 
 const pullRequest = createMockPullRequest({ id: 'pr-1' })
@@ -57,7 +58,9 @@ function renderCard(file: ModifiedFile) {
         <ModifiedFileCard
           eager
           file={current}
+          onViewStateChange={() => undefined}
           pullRequest={pullRequest}
+          viewState={defaultFileViewState}
         />
       </TooltipProvider>
     </Provider>

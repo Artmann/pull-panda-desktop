@@ -58,6 +58,41 @@ describe('FileCard', () => {
     expect(screen.queryByTestId('body-content')).not.toBeInTheDocument()
   })
 
+  it('reports collapsing to its owner when the state is held outside', () => {
+    const onCollapsedChange = vi.fn()
+
+    const { rerender } = render(
+      <FileCard
+        collapsed={false}
+        onCollapsedChange={onCollapsedChange}
+      >
+        <FileCardHeader />
+        <FileCardBody>
+          <div data-testid="body-content">Body content</div>
+        </FileCardBody>
+      </FileCard>,
+      { wrapper: TooltipProvider }
+    )
+
+    fireEvent.click(screen.getByRole('banner'))
+
+    expect(onCollapsedChange.mock.calls).toEqual([[true]])
+
+    rerender(
+      <FileCard
+        collapsed
+        onCollapsedChange={onCollapsedChange}
+      >
+        <FileCardHeader />
+        <FileCardBody>
+          <div data-testid="body-content">Body content</div>
+        </FileCardBody>
+      </FileCard>
+    )
+
+    expect(screen.queryByTestId('body-content')).toEqual(null)
+  })
+
   it('does not collapse when clicking a non-chevron button inside the header', () => {
     renderFileCard(<button data-testid="other-button">Action</button>)
 
@@ -95,6 +130,30 @@ describe('FileCard lazy body rendering', () => {
     await lazyBrowser.flushIdleCallbacks()
 
     expect(screen.getByTestId('body-content')).toBeInTheDocument()
+  })
+
+  it('reports when lazy body content renders', async () => {
+    const onRendered = vi.fn()
+
+    render(
+      <FileCard>
+        <FileCardHeader>file.tsx</FileCardHeader>
+        <FileCardBody
+          lazy
+          onRendered={onRendered}
+        >
+          <div data-testid="body-content">Diff content</div>
+        </FileCardBody>
+      </FileCard>,
+      { wrapper: TooltipProvider }
+    )
+
+    expect(onRendered).not.toHaveBeenCalled()
+
+    lazyBrowser.triggerIntersecting()
+    await lazyBrowser.flushIdleCallbacks()
+
+    expect(onRendered).toHaveBeenCalledTimes(1)
   })
 })
 
