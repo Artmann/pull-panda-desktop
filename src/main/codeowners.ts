@@ -1,6 +1,7 @@
-import { Octokit } from '@octokit/rest'
+import type { Octokit } from '@octokit/rest'
 
 import { MemoryCache } from './memory-cache'
+import { octokitFor } from './services/github-client'
 
 export interface CodeownerRule {
   pattern: string
@@ -94,7 +95,7 @@ export async function fetchCodeownerRules(
     return cached
   }
 
-  const octokit = new Octokit({ auth: token })
+  const octokit = octokitFor(token)
 
   for (const path of candidatePaths) {
     const text = await fetchCodeownersFile(octokit, owner, repo, path)

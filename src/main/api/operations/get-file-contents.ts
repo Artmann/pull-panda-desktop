@@ -1,4 +1,5 @@
-import { Octokit } from '@octokit/rest'
+import type { Octokit } from '@octokit/rest'
+import { octokitFor } from '../../services/github-client'
 
 export interface FileContentsResult {
   newContents: string
@@ -102,7 +103,7 @@ async function readContentAtRef(
 export async function getFileContents(
   input: GetFileContentsInput
 ): Promise<FileContentsResult> {
-  const octokit = new Octokit({ auth: input.token })
+  const octokit = octokitFor(input.token)
 
   const pullResponse = await octokit.rest.pulls.get({
     owner: input.owner,

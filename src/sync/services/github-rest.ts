@@ -1,4 +1,3 @@
-import { Octokit } from '@octokit/rest'
 import { RequestError } from '@octokit/request-error'
 import { Context, Effect, Layer, Option, ParseResult, Schema } from 'effect'
 
@@ -14,6 +13,7 @@ import {
   UnauthenticatedError,
   type GitHubTransportError
 } from '../errors'
+import { octokitFor } from '../../main/services/github-client'
 import { reportSessionExpired } from '../../main/session-expiry'
 import type { ETagEntry, ETagKey } from '../schemas/domain'
 import { EtagStore } from './etag-store'
@@ -22,21 +22,6 @@ import { RateLimitTracker } from './rate-limit-tracker'
 import { brokeredRequest } from './brokered-request'
 import { RequestBroker } from './request-broker'
 import { TokenProvider } from './token-provider'
-
-const cachedClients = new Map<string, Octokit>()
-
-function getClient(token: string): Octokit {
-  const cached = cachedClients.get(token)
-
-  if (cached) {
-    return cached
-  }
-
-  const client = new Octokit({ auth: token })
-  cachedClients.set(token, client)
-
-  return client
-}
 
 function isPermissionMessage(messageLower: string): boolean {
   return (
@@ -257,7 +242,7 @@ export const GitHubRestLive: Layer.Layer<
           const cachedEtag = yield* loadCachedEtag(etagStore, options?.etagKey)
           const headers = buildConditionalHeaders(cachedEtag)
 
-          const client = getClient(token)
+          const client = octokitFor(token)
 
           const response = yield* Effect.tryPromise({
             try: () => client.request(route, { ...params, headers }),
@@ -278,17 +263,13 @@ export const GitHubRestLive: Layer.Layer<
             })
           )
 
-          // GitHub does not charge for a 304, so only a full response counts
-          // against our local budget.
+          // The shared client already counted the response against the
+          // budget (GitHubClientLive); a 304 is free.
           if (response === null) {
             return Option.none<A>()
           }
 
-          yield* broker.recordCost('rest', 1)
-
           const responseHeaders = response.headers as Record<string, string>
-
-          yield* tracker.updateFromHeaders('rest', responseHeaders)
 
           const decoded = yield* Effect.mapError(
             decodeBody(response.data),

@@ -1,7 +1,7 @@
-import { Octokit } from '@octokit/rest'
 import { Effect } from 'effect'
 
 import { MemoryCache } from '../../memory-cache'
+import { octokitFor } from '../../services/github-client'
 import { OctokitError } from '../errors'
 
 export interface Collaborator {
@@ -29,7 +29,7 @@ export const listCollaborators = (input: {
         return { collaborators: cached }
       }
 
-      const octokit = new Octokit({ auth: input.token })
+      const octokit = octokitFor(input.token)
       const collaborators: Collaborator[] = []
 
       for (let page = 1; page <= 2; page++) {
