@@ -19,7 +19,7 @@ function setup(pullRequest: PullRequest) {
     comments: { items: [] },
     commits: { items: [] },
     modifiedFiles: { items: [] },
-    pullRequests: { initialized: true, items: [pullRequest] },
+    pullRequests: { items: [pullRequest], listSynced: true },
     reactions: { items: [] },
     reviews: { items: [] },
     reviewThreads: { items: [] }

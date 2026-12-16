@@ -100,7 +100,7 @@ function buildStore(tasks: Task[], syncStatus: SyncStatus) {
       mergeOptions: createMergeOptionsState({ 'pr-1': mergeableOptions }),
       pendingReviewComments: {},
       pendingReviews: {},
-      pullRequests: { initialized: true, items: [mockPullRequest] },
+      pullRequests: { items: [mockPullRequest], listSynced: true },
       syncStatus,
       tasks: { items: tasks }
     },

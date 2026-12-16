@@ -34,8 +34,8 @@ describe('AccountSettings', () => {
 
     await waitFor(() => {
       expect(store.getState().pullRequests).toEqual({
-        initialized: false,
-        items: []
+        items: [],
+        listSynced: false
       })
     })
     expect(logout).toHaveBeenCalledTimes(1)

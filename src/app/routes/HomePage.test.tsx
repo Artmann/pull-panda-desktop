@@ -11,6 +11,9 @@ import type { PullRequest } from '@/types/pull-request'
 
 import { createMockPullRequest } from '@/app/pull-requests/__test-helpers__/pull-request-fixtures'
 import pullRequestsReducer from '@/app/store/pull-requests-slice'
+import syncStatusReducer, {
+  type SyncStatusState
+} from '@/app/store/sync-status-slice'
 
 import { HomePage } from './HomePage'
 
@@ -32,6 +35,8 @@ function mockUser(user: { login: string; name: string | null } | null): void {
     verificationUri: null,
     error: null,
     isNewSignIn: false,
+    browserOpenFailed: false,
+    isCodeExpired: false,
     startLogin: vi.fn(),
     logout: vi.fn(),
     openVerificationUrl: vi.fn(),
@@ -39,10 +44,20 @@ function mockUser(user: { login: string; name: string | null } | null): void {
   })
 }
 
-function createTestStore(pullRequests: PullRequest[] = [], initialized = true) {
+function createTestStore(
+  pullRequests: PullRequest[] = [],
+  listSynced = true,
+  syncStatus: SyncStatusState = { kind: 'idle', lastSyncedAt: null }
+) {
   return configureStore({
-    reducer: { pullRequests: pullRequestsReducer },
-    preloadedState: { pullRequests: { initialized, items: pullRequests } }
+    reducer: {
+      pullRequests: pullRequestsReducer,
+      syncStatus: syncStatusReducer
+    },
+    preloadedState: {
+      pullRequests: { items: pullRequests, listSynced },
+      syncStatus
+    }
   })
 }
 
@@ -129,6 +144,33 @@ describe('HomePage', () => {
   })
 
   describe('summary', () => {
+    it('shows a loading state instead of "nothing open" before the first sync', () => {
+      const store = createTestStore([], false, { kind: 'syncing' })
+
+      renderWithProviders(<HomePage />, { store })
+
+      expect(
+        screen.getByText('Loading your pull requests…')
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByText('Nothing open right now. Enjoy the quiet.')
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows the sync error while the list has never loaded', () => {
+      const store = createTestStore([], false, {
+        kind: 'error',
+        message: "Can't reach GitHub. Check your internet connection.",
+        since: 0
+      })
+
+      renderWithProviders(<HomePage />, { store })
+
+      expect(screen.getByRole('alert').textContent).toEqual(
+        "Couldn't load your pull requests. Can't reach GitHub. Check your internet connection."
+      )
+    })
+
     it('always shows the keyboard hints', () => {
       renderWithProviders(<HomePage />)
 
@@ -212,7 +254,7 @@ describe('HomePage', () => {
       ).toBeInTheDocument()
     })
 
-    it('shows a loading message until the store is initialized', () => {
+    it('shows a loading message before the first sync has started', () => {
       const store = createTestStore([], false)
 
       renderWithProviders(<HomePage />, { store })

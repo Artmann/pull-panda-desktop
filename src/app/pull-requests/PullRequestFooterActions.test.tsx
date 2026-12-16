@@ -83,7 +83,7 @@ function createTestStore({
       mergeOptions: createMergeOptionsState(mergeOptions),
       pendingReviewComments: {},
       pendingReviews,
-      pullRequests: { initialized: true, items: [] }
+      pullRequests: { items: [], listSynced: true }
     }
   })
 }

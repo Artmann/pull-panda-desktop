@@ -122,7 +122,7 @@ export function buildReviewerStoryStore(args?: {
         [options.pullRequest.id]: options.mergeOptions
       }),
       modifiedFiles: { items: options.modifiedFiles },
-      pullRequests: { initialized: true, items: [options.pullRequest] },
+      pullRequests: { items: [options.pullRequest], listSynced: true },
       recentReviewers: { byRepo: options.recents },
       reviews: { items: options.reviews }
     },

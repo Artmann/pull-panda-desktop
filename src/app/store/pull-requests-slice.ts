@@ -2,14 +2,19 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 import type { PullRequest } from '@/types/pull-request'
 
+import { syncStatusActions } from './sync-status-slice'
+
 export interface PullRequestsState {
-  initialized: boolean
   items: PullRequest[]
+  // Whether the list has finished syncing from GitHub at least once for this
+  // account. Until then an empty list means "not loaded yet", not "nothing
+  // open".
+  listSynced: boolean
 }
 
 const initialState: PullRequestsState = {
-  initialized: false,
-  items: []
+  items: [],
+  listSynced: false
 }
 
 const pullRequestsSlice = createSlice({
@@ -32,8 +37,8 @@ const pullRequestsSlice = createSlice({
     },
 
     setItems(state, action: PayloadAction<PullRequest[]>) {
-      state.initialized = true
       state.items = action.payload
+      state.listSynced = true
     },
 
     upsertItem(state, action: PayloadAction<PullRequest>) {
@@ -47,6 +52,16 @@ const pullRequestsSlice = createSlice({
         state.items.push(action.payload)
       }
     }
+  },
+  extraReducers: (builder) => {
+    // The main process reports a successful sync only after it has sent the
+    // list, so an idle status with a sync time means the list is loaded even
+    // when it was empty and no list was sent.
+    builder.addCase(syncStatusActions.setStatus, (state, action) => {
+      if (action.payload.kind === 'idle' && action.payload.lastSyncedAt) {
+        state.listSynced = true
+      }
+    })
   }
 })
 

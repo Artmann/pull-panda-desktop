@@ -86,6 +86,7 @@ function createTestStore(
   options: {
     checks?: Check[]
     commits?: Commit[]
+    listSynced?: boolean
     modifiedFiles?: ModifiedFile[]
     pullRequests?: PullRequest[]
   } = {}
@@ -126,8 +127,8 @@ function createTestStore(
       pendingReviewComments: {},
       pendingReviews: {},
       pullRequests: {
-        initialized: true,
-        items: options.pullRequests ?? []
+        items: options.pullRequests ?? [],
+        listSynced: options.listSynced ?? true
       },
       reactions: { items: [] },
       recentReviewers: { byRepo: {} },
@@ -171,6 +172,29 @@ function renderWithProviders(
 }
 
 describe('PullRequestPage', () => {
+  it('shows a loading state for an unknown pull request before the first sync', async () => {
+    const store = createTestStore({ listSynced: false })
+
+    await act(async () => {
+      renderWithProviders('pr-1', { store })
+    })
+
+    expect(
+      screen.getByRole('status', { name: 'Loading pull request' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Pull request not found.')
+    ).not.toBeInTheDocument()
+  })
+
+  it('says an unknown pull request was not found once the list has synced', async () => {
+    await act(async () => {
+      renderWithProviders('pr-1')
+    })
+
+    expect(screen.getByText('Pull request not found.')).toBeInTheDocument()
+  })
+
   it('uses the repository owner and name as the window title', async () => {
     const pullRequest = createMockPullRequest({
       id: 'pr-1',

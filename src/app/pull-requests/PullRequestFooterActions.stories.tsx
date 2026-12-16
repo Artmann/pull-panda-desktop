@@ -99,7 +99,7 @@ function buildStore({
       mergeOptions: createMergeOptionsState(mergeOptions),
       pendingReviewComments,
       pendingReviews,
-      pullRequests: { initialized: true, items: [mockPullRequest] }
+      pullRequests: { items: [mockPullRequest], listSynced: true }
     },
     reducer: {
       connectedRepos: connectedReposReducer,

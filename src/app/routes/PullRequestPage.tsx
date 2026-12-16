@@ -3,6 +3,7 @@ import { Fragment, useCallback, useRef, type ReactElement } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { Button } from '@/app/components/ui/button'
+import { Skeleton } from '@/app/components/ui/skeleton'
 import { usePullRequestNavigation } from '@/app/pull-requests/PullRequestNavigationProvider'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
 import { mergeDrawerActions } from '@/app/store/merge-drawer-slice'
@@ -41,6 +42,33 @@ function PullRequestNotFound(): ReactElement {
       </div>
     </div>
   )
+}
+
+// A restored route can point at a pull request the first sync hasn't loaded
+// yet, so this stands in until the list has synced.
+function PullRequestLoading(): ReactElement {
+  return (
+    <div
+      aria-busy
+      aria-label="Loading pull request"
+      className="w-full max-w-wide mx-auto flex flex-col gap-4 px-6 py-8"
+      role="status"
+    >
+      <Skeleton className="h-4 w-40" />
+
+      <Skeleton className="h-7 w-3/5" />
+
+      <Skeleton className="h-4 w-2/5" />
+
+      <Skeleton className="mt-4 h-48 w-full" />
+    </div>
+  )
+}
+
+function PullRequestMissing(): ReactElement {
+  const listSynced = useAppSelector((state) => state.pullRequests.listSynced)
+
+  return listSynced ? <PullRequestNotFound /> : <PullRequestLoading />
 }
 
 export function PullRequestPage(): ReactElement {
@@ -87,7 +115,7 @@ export function PullRequestPage(): ReactElement {
   )
 
   if (!pullRequest) {
-    return <PullRequestNotFound />
+    return <PullRequestMissing />
   }
 
   return (

@@ -55,6 +55,7 @@ export function PullRequestSidebar(): ReactElement {
 
   const pullRequests = useAppSelector((state) => state.pullRequests.items)
   const checks = useAppSelector((state) => state.checks.items)
+  const listSynced = useAppSelector((state) => state.pullRequests.listSynced)
 
   const [filters, setFilters] = useState<SidebarFilters>(emptyFilters)
   const [sort, setSort] = useState<SortId>('needs')
@@ -115,6 +116,7 @@ export function PullRequestSidebar(): ReactElement {
           departingIds={departingIds}
           hasFilters={hasActiveFilters(filters)}
           hiddenCount={hiddenCount}
+          isLoading={!listSynced}
           view={view}
           onClearFilters={() => setFilters(emptyFilters)}
           onSelect={select}

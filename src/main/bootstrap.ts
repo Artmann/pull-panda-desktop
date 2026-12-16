@@ -3,6 +3,7 @@ import { eq, and, isNull } from 'drizzle-orm'
 import { getDatabase } from '../database'
 import { loadPullRequestRows } from '../database/pull-request-rows'
 import { comments, pullRequests, reviews } from '../database/schema'
+import { readListSyncedAt } from '../sync/operations/list-sync-state'
 import { checkFromRow } from './check-from-row'
 import { commentFromRow } from './comment-from-row'
 import { loadAll as loadConnectedRepos } from './connected-repos'
@@ -40,6 +41,9 @@ export interface BootstrapData {
   comments: Comment[]
   commits: Commit[]
   connectedRepos: Record<string, string>
+  // When the pull request list last finished syncing, or null when it never
+  // has, so an empty list can be told apart from one that hasn't loaded yet.
+  listSyncedAt: string | null
   modifiedFiles: ModifiedFile[]
   pendingReviews: Record<string, PendingReview>
   pullRequests: PullRequest[]
@@ -258,6 +262,7 @@ export async function bootstrap(userLogin?: string): Promise<BootstrapData> {
     comments: details.comments,
     commits: details.commits,
     connectedRepos: loadConnectedRepos(),
+    listSyncedAt: readListSyncedAt(getDatabase()),
     modifiedFiles: details.files,
     pendingReviews,
     pullRequests: parsedPullRequests,

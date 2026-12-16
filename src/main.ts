@@ -87,6 +87,7 @@ import {
   setUsageReportingEnabled
 } from './main/usage-settings'
 import { clearGitHubData } from './sync/operations/clear-github-data'
+import { markListSynced } from './sync/operations/list-sync-state'
 import { pruneDatabase } from './sync/operations/prune-database'
 import { deletePullRequestData } from './sync/operations/delete-pull-request'
 import {
@@ -970,14 +971,21 @@ async function runPullRequestSync(): Promise<void> {
   reportSyncStatus({ type: 'started' })
 
   try {
-    const result = await getAppRuntime().runPromise(syncPullRequests, {
-      signal
-    })
+    const result = await getAppRuntime().runPromise(
+      syncPullRequests.pipe(
+        Effect.tap(() => markListSynced(new Date().toISOString()))
+      ),
+      { signal }
+    )
 
     task.complete()
-    reportSyncStatus({ at: Date.now(), type: 'succeeded' })
 
+    // The renderer treats a successful sync as "the list has loaded", so the
+    // new list goes out first; otherwise it would show an empty list for a
+    // moment on the very first sync.
     await handleListSyncResult(result)
+
+    reportSyncStatus({ at: Date.now(), type: 'succeeded' })
   } catch (error) {
     task.fail(errorMessageOf(error))
     reportListSyncFailure(error, signal)
