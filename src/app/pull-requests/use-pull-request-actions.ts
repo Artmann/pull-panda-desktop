@@ -10,6 +10,7 @@ import {
   togglePullRequestDraft
 } from '@/app/pull-requests/pull-request-actions'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
+import { selectMergeOptions } from '@/app/store/merge-options-slice'
 import type { PullRequest } from '@/types/pull-request'
 
 export interface PullRequestActionDescriptor {
@@ -28,8 +29,8 @@ export function usePullRequestActions(
 ): PullRequestActionDescriptor[] {
   const dispatch = useAppDispatch()
 
-  const mergeOptions = useAppSelector(
-    (state) => state.mergeOptions[pullRequest.id] ?? null
+  const mergeOptions = useAppSelector((state) =>
+    selectMergeOptions(state, pullRequest.id)
   )
 
   return useMemo(() => {

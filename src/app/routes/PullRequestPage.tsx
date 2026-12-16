@@ -66,7 +66,10 @@ export function PullRequestPage(): ReactElement {
 
   usePullRequestFocus(id)
   usePendingReviewHydration(pullRequest)
-  useMergeOptionsPolling(pullRequest, isMergeDrawerOpen)
+  const mergeOptionsPolling = useMergeOptionsPolling(
+    pullRequest,
+    isMergeDrawerOpen
+  )
 
   useScrollContainerRegistration(containerRef, navigation)
 
@@ -107,6 +110,7 @@ export function PullRequestPage(): ReactElement {
 
         <MergeDrawer
           onClose={() => dispatch(mergeDrawerActions.close())}
+          onRetryMergeOptions={mergeOptionsPolling.retry}
           open={isMergeDrawerOpen}
           pullRequest={pullRequest}
         />

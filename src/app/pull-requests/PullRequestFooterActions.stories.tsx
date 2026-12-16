@@ -19,7 +19,10 @@ import pullRequestsReducer from '@/app/store/pull-requests-slice'
 import type { PullRequest } from '@/types/pull-request'
 
 import { createMockPullRequest } from './__test-helpers__/pull-request-fixtures'
-import { noMergeAutomation } from './__test-helpers__/merge-options-fixtures'
+import {
+  createMergeOptionsState,
+  noMergeAutomation
+} from './__test-helpers__/merge-options-fixtures'
 import { PullRequestFooterActions } from './PullRequestFooterActions'
 import { PullRequestNavigationProvider } from './PullRequestNavigationProvider'
 
@@ -93,7 +96,7 @@ function buildStore({
       },
       drafts: {},
       mergeDrawer: { openForPullRequestId: null },
-      mergeOptions,
+      mergeOptions: createMergeOptionsState(mergeOptions),
       pendingReviewComments,
       pendingReviews,
       pullRequests: { initialized: true, items: [mockPullRequest] }
