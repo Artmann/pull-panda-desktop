@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   createReview: vi.fn(),
   deletePendingReview: vi.fn(),
   getAuthenticated: vi.fn(),
+  getReview: vi.fn(),
+  graphql: vi.fn(),
   listReviews: vi.fn(),
   submitReview: vi.fn(),
   syncPullRequestDetails: vi.fn()
@@ -34,10 +36,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@octokit/rest', () => ({
   Octokit: class {
+    graphql = mocks.graphql
     rest = {
       pulls: {
         createReview: mocks.createReview,
         deletePendingReview: mocks.deletePendingReview,
+        getReview: mocks.getReview,
         listReviews: mocks.listReviews,
         submitReview: mocks.submitReview
       },
@@ -606,76 +610,204 @@ describe('reviews operations', () => {
       expect(mocks.createReview).not.toHaveBeenCalled()
     })
 
-    it('replaces the pending review when submitting with comments', async () => {
+    const commentInput = {
+      ...submitInput,
+      comments: [
+        {
+          body: 'Rename this',
+          line: 12,
+          path: 'src/index.ts',
+          side: 'RIGHT' as const
+        },
+        {
+          body: 'Typo',
+          line: 3,
+          path: 'README.md',
+          side: 'LEFT' as const
+        }
+      ],
+      event: 'REQUEST_CHANGES' as const
+    }
+
+    const pendingReviewData = { data: { node_id: 'PRR_900', state: 'PENDING' } }
+
+    const addedThread = (commentId: string) => ({
+      addPullRequestReviewThread: {
+        thread: { comments: { nodes: [{ id: commentId }] } }
+      }
+    })
+
+    const graphqlCalls = () =>
+      mocks.graphql.mock.calls.map(([query, variables]) => ({
+        mutation: String(query).includes('addPullRequestReviewThread')
+          ? 'add'
+          : 'delete',
+        variables
+      }))
+
+    it('adds comments to the existing pending review and submits it without deleting anything', async () => {
       const state: RepositoryState = { upsertCalls: [] }
 
-      mocks.deletePendingReview.mockRejectedValue(
-        Object.assign(new Error('Not Found'), { status: 404 })
-      )
-      mocks.createReview.mockResolvedValue({})
+      mocks.getReview.mockResolvedValue(pendingReviewData)
+      mocks.graphql
+        .mockResolvedValueOnce(addedThread('C1'))
+        .mockResolvedValueOnce(addedThread('C2'))
+      mocks.submitReview.mockResolvedValue({})
 
       const result = await Effect.runPromise(
-        Effect.provide(
-          submitReview({
-            ...submitInput,
-            comments: [
-              {
-                body: 'Rename this',
-                line: 12,
-                path: 'src/index.ts',
-                side: 'RIGHT'
-              }
-            ],
-            event: 'REQUEST_CHANGES'
-          }),
-          makeRepositoryLayer(state, null)
-        )
+        Effect.provide(submitReview(commentInput), makeRepositoryLayer(state))
       )
 
-      expect(mocks.deletePendingReview).toHaveBeenCalledWith({
+      expect(graphqlCalls()).toEqual([
+        {
+          mutation: 'add',
+          variables: {
+            body: 'Rename this',
+            line: 12,
+            path: 'src/index.ts',
+            pullRequestReviewId: 'PRR_900',
+            side: 'RIGHT'
+          }
+        },
+        {
+          mutation: 'add',
+          variables: {
+            body: 'Typo',
+            line: 3,
+            path: 'README.md',
+            pullRequestReviewId: 'PRR_900',
+            side: 'LEFT'
+          }
+        }
+      ])
+      expect(mocks.submitReview).toHaveBeenCalledWith({
+        body: 'Ship it',
+        event: 'REQUEST_CHANGES',
         owner: 'octocat',
         pull_number: 42,
         repo: 'demo',
         review_id: 900
       })
+      expect(mocks.deletePendingReview).not.toHaveBeenCalled()
+      expect(mocks.createReview).not.toHaveBeenCalled()
+      expect(state.softDeleteCalls ?? []).toEqual([])
+      expect(result).toEqual({ success: true })
+    })
+
+    it('publishes a new review with the comments when the pending review is gone', async () => {
+      const state: RepositoryState = { upsertCalls: [] }
+
+      mocks.getReview.mockRejectedValue(
+        Object.assign(new Error('Not Found'), { status: 404 })
+      )
+      mocks.createReview.mockResolvedValue({})
+
+      const result = await Effect.runPromise(
+        Effect.provide(submitReview(commentInput), makeRepositoryLayer(state))
+      )
+
       expect(mocks.createReview).toHaveBeenCalledWith({
         body: 'Ship it',
         comments: [
-          { body: 'Rename this', line: 12, path: 'src/index.ts', side: 'RIGHT' }
+          {
+            body: 'Rename this',
+            line: 12,
+            path: 'src/index.ts',
+            side: 'RIGHT'
+          },
+          { body: 'Typo', line: 3, path: 'README.md', side: 'LEFT' }
         ],
         event: 'REQUEST_CHANGES',
         owner: 'octocat',
         pull_number: 42,
         repo: 'demo'
       })
+      expect(mocks.graphql).not.toHaveBeenCalled()
       expect(mocks.submitReview).not.toHaveBeenCalled()
+      expect(state.softDeleteCalls).toEqual(['pr_1'])
       expect(result).toEqual({ success: true })
     })
 
-    it('cleans up the stale local pending review after replacing it with comments', async () => {
+    it('takes added comments back out and keeps the pending review when a comment fails', async () => {
       const state: RepositoryState = { upsertCalls: [] }
 
-      mocks.deletePendingReview.mockResolvedValue({})
-      mocks.createReview.mockResolvedValue({})
+      mocks.getReview.mockResolvedValue(pendingReviewData)
+      mocks.graphql
+        .mockResolvedValueOnce(addedThread('C1'))
+        .mockRejectedValueOnce(new Error('Line could not be resolved'))
+        .mockResolvedValue({})
 
-      const result = await Effect.runPromise(
-        Effect.provide(
-          submitReview({
-            ...submitInput,
-            comments: [
-              {
-                body: 'Rename this',
-                line: 12,
-                path: 'src/index.ts',
-                side: 'RIGHT'
-              }
-            ]
-          }),
-          makeRepositoryLayer(state)
+      const error = await Effect.runPromise(
+        Effect.flip(
+          Effect.provide(submitReview(commentInput), makeRepositoryLayer(state))
         )
       )
 
-      expect(state.softDeleteCalls).toEqual(['pr_1'])
+      expect({ message: error.message, tag: error._tag }).toEqual({
+        message: 'Line could not be resolved',
+        tag: 'OctokitError'
+      })
+      expect(graphqlCalls().slice(2)).toEqual([
+        { mutation: 'delete', variables: { id: 'C1' } }
+      ])
+      expect(mocks.submitReview).not.toHaveBeenCalled()
+      expect(mocks.deletePendingReview).not.toHaveBeenCalled()
+      expect(mocks.createReview).not.toHaveBeenCalled()
+    })
+
+    it('takes added comments back out when the submit fails and the review is still pending', async () => {
+      const state: RepositoryState = { upsertCalls: [] }
+
+      mocks.getReview.mockResolvedValue(pendingReviewData)
+      mocks.graphql
+        .mockResolvedValueOnce(addedThread('C1'))
+        .mockResolvedValueOnce(addedThread('C2'))
+        .mockResolvedValue({})
+      mocks.submitReview.mockRejectedValue(
+        Object.assign(new Error('Server Error'), { status: 500 })
+      )
+
+      const error = await Effect.runPromise(
+        Effect.flip(
+          Effect.provide(submitReview(commentInput), makeRepositoryLayer(state))
+        )
+      )
+
+      expect({
+        message: error.message,
+        status: 'status' in error ? error.status : null
+      }).toEqual({ message: 'Server Error', status: 500 })
+      expect(graphqlCalls().slice(2)).toEqual([
+        { mutation: 'delete', variables: { id: 'C1' } },
+        { mutation: 'delete', variables: { id: 'C2' } }
+      ])
+      expect(mocks.createReview).not.toHaveBeenCalled()
+    })
+
+    it('keeps the comments when the submit response was lost but the review was published', async () => {
+      const state: RepositoryState = { upsertCalls: [] }
+
+      mocks.getReview
+        .mockResolvedValueOnce(pendingReviewData)
+        .mockResolvedValueOnce({
+          data: { node_id: 'PRR_900', state: 'CHANGES_REQUESTED' }
+        })
+      mocks.graphql
+        .mockResolvedValueOnce(addedThread('C1'))
+        .mockResolvedValueOnce(addedThread('C2'))
+      mocks.submitReview.mockRejectedValue(
+        Object.assign(new Error('Bad Gateway'), { status: 502 })
+      )
+
+      const result = await Effect.runPromise(
+        Effect.provide(submitReview(commentInput), makeRepositoryLayer(state))
+      )
+
+      expect(graphqlCalls().map(({ mutation }) => mutation)).toEqual([
+        'add',
+        'add'
+      ])
+      expect(mocks.createReview).not.toHaveBeenCalled()
       expect(result).toEqual({ success: true })
     })
 
@@ -693,46 +825,6 @@ describe('reviews operations', () => {
 
       expect(state.softDeleteCalls).toEqual(['pr_1'])
       expect(result).toEqual({ success: true })
-    })
-
-    it('classifies non-404 delete failures when submitting with comments', async () => {
-      const state: RepositoryState = { upsertCalls: [] }
-
-      mocks.deletePendingReview.mockRejectedValue(
-        Object.assign(new Error('Forbidden'), { status: 403 })
-      )
-
-      const error = await Effect.runPromise(
-        Effect.flip(
-          Effect.provide(
-            submitReview({
-              ...submitInput,
-              comments: [
-                {
-                  body: 'Rename this',
-                  line: 12,
-                  path: 'src/index.ts',
-                  side: 'RIGHT'
-                }
-              ]
-            }),
-            makeRepositoryLayer(state)
-          )
-        )
-      )
-
-      expect({
-        message: error.message,
-        operation: 'operation' in error ? error.operation : null,
-        status: 'status' in error ? error.status : null,
-        tag: error._tag
-      }).toEqual({
-        message: 'Forbidden',
-        operation: 'pulls.createReview (with comments)',
-        status: 403,
-        tag: 'OctokitError'
-      })
-      expect(mocks.createReview).not.toHaveBeenCalled()
     })
   })
 
