@@ -6,68 +6,75 @@ import {
   uniqueIndex
 } from 'drizzle-orm/sqlite-core'
 
-export const pullRequests = sqliteTable('pull_requests', {
-  id: text('id').primaryKey(),
+export const pullRequests = sqliteTable(
+  'pull_requests',
+  {
+    id: text('id').primaryKey(),
 
-  number: integer('number').notNull(),
-  title: text('title').notNull(),
-  state: text('state').notNull(),
-  url: text('url').notNull(),
+    number: integer('number').notNull(),
+    title: text('title').notNull(),
+    state: text('state').notNull(),
+    url: text('url').notNull(),
 
-  repositoryOwner: text('repository_owner').notNull(),
-  repositoryName: text('repository_name').notNull(),
+    repositoryOwner: text('repository_owner').notNull(),
+    repositoryName: text('repository_name').notNull(),
 
-  authorLogin: text('author_login'),
-  authorAvatarUrl: text('author_avatar_url'),
+    authorLogin: text('author_login'),
+    authorAvatarUrl: text('author_avatar_url'),
 
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-  closedAt: text('closed_at'),
-  mergedAt: text('merged_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    closedAt: text('closed_at'),
+    mergedAt: text('merged_at'),
 
-  body: text('body'),
-  bodyHtml: text('body_html'),
-  headRefName: text('head_ref_name'),
-  baseRefName: text('base_ref_name'),
+    body: text('body'),
+    bodyHtml: text('body_html'),
+    headRefName: text('head_ref_name'),
+    baseRefName: text('base_ref_name'),
 
-  isDraft: integer('is_draft', { mode: 'boolean' }).notNull().default(false),
-  isAuthor: integer('is_author', { mode: 'boolean' }).notNull().default(false),
-  isAssignee: integer('is_assignee', { mode: 'boolean' })
-    .notNull()
-    .default(false),
-  isReviewer: integer('is_reviewer', { mode: 'boolean' })
-    .notNull()
-    .default(false),
+    isDraft: integer('is_draft', { mode: 'boolean' }).notNull().default(false),
+    isAuthor: integer('is_author', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    isAssignee: integer('is_assignee', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    isReviewer: integer('is_reviewer', { mode: 'boolean' })
+      .notNull()
+      .default(false),
 
-  labels: text('labels'),
-  assignees: text('assignees'),
-  requestedReviewers: text('requested_reviewers'),
+    labels: text('labels'),
+    assignees: text('assignees'),
+    requestedReviewers: text('requested_reviewers'),
 
-  syncedAt: text('synced_at').notNull(),
-  detailsSyncedAt: text('details_synced_at'),
+    syncedAt: text('synced_at').notNull(),
+    detailsSyncedAt: text('details_synced_at'),
 
-  // A short summary of the PR's state (head commit, check counts, review
-  // decision) read by the cheap list probe. `detailsFingerprint` is the value
-  // it had when details were last synced; when they differ, details are due.
-  fingerprint: text('fingerprint'),
-  detailsFingerprint: text('details_fingerprint'),
+    // A short summary of the PR's state (head commit, check counts, review
+    // decision) read by the cheap list probe. `detailsFingerprint` is the value
+    // it had when details were last synced; when they differ, details are due.
+    fingerprint: text('fingerprint'),
+    detailsFingerprint: text('details_fingerprint'),
 
-  // GitHub's `updatedAt` for the PR, read when the last details sync started.
-  // Comparing it with the current `updatedAt` catches changes made while that
-  // sync ran, without comparing GitHub's clock to ours.
-  detailsUpdatedAt: text('details_updated_at'),
+    // GitHub's `updatedAt` for the PR, read when the last details sync started.
+    // Comparing it with the current `updatedAt` catches changes made while that
+    // sync ran, without comparing GitHub's clock to ours.
+    detailsUpdatedAt: text('details_updated_at'),
 
-  // GitHub's verdict on whether the branch's review rules are met (APPROVED,
-  // CHANGES_REQUESTED or REVIEW_REQUIRED), or null when no rule applies.
-  reviewDecision: text('review_decision'),
+    // GitHub's verdict on whether the branch's review rules are met (APPROVED,
+    // CHANGES_REQUESTED or REVIEW_REQUIRED), or null when no rule applies.
+    reviewDecision: text('review_decision'),
 
-  // Local-only. Never written by the syncer, so they must stay out of the
-  // `onConflictDoUpdate` set in sync/operations/sync-pull-requests.ts.
-  // `hiddenAt` is set when the reader hides the pull request from the
-  // sidebar's default list.
-  hiddenAt: text('hidden_at'),
-  lastViewedAt: text('last_viewed_at')
-})
+    // Local-only. Never written by the syncer, so they must stay out of the
+    // `onConflictDoUpdate` set in sync/operations/sync-pull-requests.ts.
+    // `hiddenAt` is set when the reader hides the pull request from the
+    // sidebar's default list.
+    hiddenAt: text('hidden_at'),
+    lastViewedAt: text('last_viewed_at')
+  },
+  // The details sync and the stale sweep only read open pull requests.
+  (table) => [index('pull_requests_state_idx').on(table.state)]
+)
 
 export type PullRequest = typeof pullRequests.$inferSelect
 export type NewPullRequest = typeof pullRequests.$inferInsert
