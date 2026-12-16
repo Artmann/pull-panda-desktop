@@ -4,6 +4,8 @@ import { ipcChannels } from '../../../lib/ipc/channels'
 import { getApiMainWindow } from '../main-window-ref'
 import type { AppEnv } from '../effect-handler'
 
+// Dev-only route (see `server.ts`) that lets tooling move the app to a route.
+
 export const navigateRoute = new Hono<AppEnv>()
 
 navigateRoute.post('/', async (context) => {
@@ -13,15 +15,29 @@ navigateRoute.post('/', async (context) => {
     return context.json({ error: 'Main window not available' }, 503)
   }
 
-  const body = await context.req.json<{ path: string }>()
+  let body: unknown
 
-  if (!body.path) {
-    return context.json({ error: 'Missing required field: path' }, 400)
+  try {
+    body = await context.req.json()
+  } catch {
+    return context.json({ error: 'Invalid JSON body' }, 400)
   }
 
-  mainWindow.webContents.send(ipcChannels.NavigateTo, body.path)
+  const path =
+    typeof body === 'object' && body !== null && 'path' in body
+      ? body.path
+      : undefined
+
+  if (typeof path !== 'string' || !path.startsWith('/')) {
+    return context.json(
+      { error: 'path must be a string starting with "/"' },
+      400
+    )
+  }
+
+  mainWindow.webContents.send(ipcChannels.NavigateTo, path)
   mainWindow.show()
   mainWindow.focus()
 
-  return context.json({ success: true, path: body.path })
+  return context.json({ success: true, path })
 })

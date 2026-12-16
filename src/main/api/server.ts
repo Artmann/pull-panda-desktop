@@ -154,14 +154,19 @@ export function startApiServer({
 
     app.route('/api/checks', checksRoute)
     app.route('/api/comments', commentsRoute)
-    app.route('/api/navigate', navigateRoute)
     app.route('/api/pull-requests', pullRequestsRoute)
     app.route('/api/repo-checkout', repoCheckoutRoute)
     app.route('/api/repos', reposRoute)
     app.route('/api/reviews', reviewsRoute)
     app.route('/api/review-threads', reviewThreadsRoute)
-    app.route('/api/screenshot', screenshotRoute)
     app.route('/api/syncs', syncsRoute)
+
+    // Tooling routes for driving the app during development. They write
+    // files and steer the window, so packaged builds never expose them.
+    if (!electronApp.isPackaged) {
+      app.route('/api/navigate', navigateRoute)
+      app.route('/api/screenshot', screenshotRoute)
+    }
 
     app.get('/api/health', (context) => {
       return context.json({ status: 'ok' })

@@ -7,6 +7,7 @@
 const noop = (): void => undefined
 
 export const app = {
+  getAppPath: () => '',
   getPath: () => '',
   isPackaged: false,
   on: noop,

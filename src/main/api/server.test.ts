@@ -1,5 +1,6 @@
 import http from 'node:http'
 
+import { app as electronApp } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { getApiConnection, startApiServer, stopApiServer } from './server'
@@ -29,6 +30,7 @@ vi.mock('node:fs', async (importOriginal) => {
 afterEach(() => {
   stopApiServer()
   vi.clearAllMocks()
+  Object.assign(electronApp, { isPackaged: false })
 })
 
 const allowedOrigin = 'http://localhost:5173'
@@ -232,5 +234,31 @@ describe('startApiServer', () => {
       ['api-secret']
     ])
     expect(getApiConnection()).toEqual(null)
+  })
+
+  it('does not expose the dev tooling routes in packaged builds', async () => {
+    Object.assign(electronApp, { isPackaged: true })
+
+    const { port, secret } = await startApiServer({
+      allowedOrigin,
+      getToken: () => 'token_123'
+    })
+
+    const statuses = await Promise.all(
+      ['/api/navigate', '/api/screenshot'].map(async (route) => {
+        const response = await fetch(`http://127.0.0.1:${port}${route}`, {
+          body: JSON.stringify({ path: '/' }),
+          headers: {
+            Authorization: `Bearer ${secret}`,
+            'Content-Type': 'application/json'
+          },
+          method: 'POST'
+        })
+
+        return response.status
+      })
+    )
+
+    expect(statuses).toEqual([404, 404])
   })
 })
