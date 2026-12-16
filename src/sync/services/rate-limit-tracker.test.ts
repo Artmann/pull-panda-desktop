@@ -147,4 +147,31 @@ describe('RateLimitTracker', () => {
 
     expect(result).toEqual({ healthy: null, low: (resetAt + 5) * 1000 })
   })
+
+  it('forgets both budgets on reset', async () => {
+    const program = Effect.gen(function* () {
+      const tracker = yield* RateLimitTracker
+
+      yield* tracker.updateFromHeaders('rest', {
+        'x-ratelimit-remaining': '4',
+        'x-ratelimit-limit': '5000',
+        'x-ratelimit-reset': '2000000000'
+      })
+      yield* tracker.updateFromGraphQLRateLimit({
+        limit: 5000,
+        remaining: 4,
+        resetAt: '2033-05-18T03:33:20Z'
+      })
+      yield* tracker.reset
+
+      return {
+        graphql: yield* tracker.snapshot('graphql'),
+        rest: yield* tracker.snapshot('rest')
+      }
+    })
+
+    const result = await runWithLayer(program)
+
+    expect(result).toEqual({ graphql: null, rest: null })
+  })
 })

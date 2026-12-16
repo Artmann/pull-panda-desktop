@@ -19,6 +19,9 @@ function thresholdFor(state: RateLimitState): number {
 export class RateLimitTracker extends Context.Tag('sync/RateLimitTracker')<
   RateLimitTracker,
   {
+    // Forgets the known budgets. Called when the account changes, since they
+    // belonged to the previous account's token.
+    readonly reset: Effect.Effect<void>
     readonly snapshot: (
       kind: RequestKind
     ) => Effect.Effect<RateLimitState | null>
@@ -84,6 +87,11 @@ export const RateLimitTrackerLive: Layer.Layer<RateLimitTracker> = Layer.effect(
       })
 
     return {
+      reset: Effect.all([
+        Ref.set(graphqlRef, null),
+        Ref.set(restRef, null)
+      ]).pipe(Effect.asVoid),
+
       snapshot,
 
       updateFromHeaders: (kind, headers) =>

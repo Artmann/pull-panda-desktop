@@ -147,6 +147,38 @@ describe('deriveSyncStatus', () => {
 
     expect(state).toEqual(initialSyncStatusState)
   })
+
+  it('starts a new sign-in without failures reported while signed out', () => {
+    const state = reduceAll([
+      { type: 'signedIn' },
+      transientFailure(1000),
+      transientFailure(2000),
+      { type: 'signedOut' },
+      {
+        at: 3000,
+        message: 'Sign in to GitHub again.',
+        transient: false,
+        type: 'failed'
+      },
+      { type: 'signedIn' }
+    ])
+
+    expect(state).toEqual({ ...initialSyncStatusState, signedIn: true })
+  })
+
+  it('keeps the current state when told about a sign-in twice', () => {
+    const state = reduceAll([
+      { type: 'signedIn' },
+      transientFailure(1000),
+      { type: 'signedIn' }
+    ])
+
+    expect(state).toEqual({
+      ...initialSyncStatusState,
+      consecutiveFailures: 1,
+      signedIn: true
+    })
+  })
 })
 
 describe('describeSyncFailure', () => {

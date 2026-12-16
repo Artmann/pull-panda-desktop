@@ -229,9 +229,13 @@ function setupIpcHandlers(): void {
       const runtime = getAppRuntime()
 
       return runtime.runPromise(pollForTokenOperation(input)).then((result) => {
-        startSyncing(runtime).catch((error) => {
-          console.error('Failed to resume sync after sign-in:', error)
-        })
+        // A session that expired skipped the sign-out reset, so the previous
+        // token's pause and budgets may still be around.
+        resetRequestLimits(runtime)
+          .then(() => startSyncing(runtime))
+          .catch((error) => {
+            console.error('Failed to resume sync after sign-in:', error)
+          })
 
         return result
       })
@@ -770,6 +774,20 @@ async function stopSyncing(
   await stopBackgroundSyncer(runtime)
   await runtime.runPromise(
     Effect.flatMap(BackgroundSyncer, (syncer) => syncer.reset)
+  )
+  await resetRequestLimits(runtime)
+}
+
+// Forgets the rate-limit pause and budgets, which belong to the token that
+// was in use. The next account starts with GitHub's answer for its own token.
+function resetRequestLimits(
+  runtime: ReturnType<typeof initializeAppRuntime>
+): Promise<void> {
+  return runtime.runPromise(
+    Effect.all([
+      Effect.flatMap(RateLimitTracker, (tracker) => tracker.reset),
+      Effect.flatMap(RequestBroker, (broker) => broker.reset)
+    ]).pipe(Effect.asVoid)
   )
 }
 

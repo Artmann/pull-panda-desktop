@@ -63,8 +63,13 @@ export function reduceSyncStatus(
     case 'pauseChanged':
       return { ...state, pausedUntil: event.until }
 
+    // A new session starts clean: failures reported while signed out (a run
+    // that was already in flight when the token was rejected) and failures
+    // from the previous account must not count towards this one.
     case 'signedIn':
-      return { ...state, signedIn: true }
+      return state.signedIn
+        ? state
+        : { ...initialSyncStatusState, signedIn: true }
 
     case 'signedOut':
       return initialSyncStatusState
