@@ -28,6 +28,9 @@ const eventLabels: Record<ReviewEvent, string> = {
 
 interface PendingReviewActionParameters {
   dispatch: AppDispatch
+  // Pending comments live only in this app until the review is submitted, and
+  // GitHub deletes a review's comments with it, so both actions clear them.
+  pendingComments: PendingReviewComment[]
   pendingReview: PendingReview | undefined
   pullRequest: PullRequest
   reviewBody: string
@@ -40,7 +43,6 @@ interface PendingReviewActionParameters {
 
 interface SubmitPendingReviewParameters extends PendingReviewActionParameters {
   event: ReviewEvent
-  pendingComments: PendingReviewComment[]
 }
 
 export function submitPendingReview({
@@ -117,15 +119,7 @@ export function submitPendingReview({
         })
       )
       restoreBody(previousBody)
-
-      for (const comment of previousComments) {
-        dispatch(
-          pendingReviewCommentsActions.addComment({
-            pullRequestId: pullRequest.id,
-            comment
-          })
-        )
-      }
+      restoreComments(dispatch, pullRequest.id, previousComments)
     },
     settled: onSettled,
     errorMessage: 'Failed to submit review'
@@ -136,6 +130,7 @@ export function cancelPendingReview({
   clearBody,
   dispatch,
   onSettled,
+  pendingComments,
   pendingReview,
   pullRequest,
   restoreBody,
@@ -154,6 +149,11 @@ export function cancelPendingReview({
     dispatch(
       pendingReviewsActions.clearReview({ pullRequestId: pullRequest.id })
     )
+    dispatch(
+      pendingReviewCommentsActions.clearComments({
+        pullRequestId: pullRequest.id
+      })
+    )
     onSettled?.()
 
     return
@@ -161,12 +161,18 @@ export function cancelPendingReview({
 
   const previousReview = { ...pendingReview }
   const previousBody = reviewBody
+  const previousComments = [...pendingComments]
 
   runOptimisticMutation({
     optimistic: () => {
       clearBody()
       dispatch(
         pendingReviewsActions.clearReview({ pullRequestId: pullRequest.id })
+      )
+      dispatch(
+        pendingReviewCommentsActions.clearComments({
+          pullRequestId: pullRequest.id
+        })
       )
     },
     pendingFields: [pendingFields.pendingReview(pullRequest.id)],
@@ -185,8 +191,21 @@ export function cancelPendingReview({
         })
       )
       restoreBody(previousBody)
+      restoreComments(dispatch, pullRequest.id, previousComments)
     },
     settled: onSettled,
     errorMessage: 'Failed to cancel review'
   })
+}
+
+function restoreComments(
+  dispatch: AppDispatch,
+  pullRequestId: string,
+  comments: PendingReviewComment[]
+): void {
+  for (const comment of comments) {
+    dispatch(
+      pendingReviewCommentsActions.addComment({ comment, pullRequestId })
+    )
+  }
 }
