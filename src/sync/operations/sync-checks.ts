@@ -11,7 +11,7 @@ import {
 import { Database } from '../services/database'
 import { EtagStore } from '../services/etag-store'
 import { GitHubRest } from '../services/github-rest'
-import { paginateRestField } from '../shared/paginate'
+import { paginateRestField, type PaginatedResult } from '../shared/paginate'
 import { reconcileBySoftDelete } from '../shared/reconcile'
 import { generateId } from '../shared/utils'
 
@@ -172,7 +172,7 @@ export const syncChecks = (
       }
     ).pipe(
       Effect.catchTag('PermissionError', () =>
-        Effect.succeed(Option.none<ReadonlyArray<CheckRun>>())
+        Effect.succeed(Option.none<PaginatedResult<CheckRun>>())
       ),
       Effect.mapError(
         (cause) =>
@@ -188,7 +188,7 @@ export const syncChecks = (
       return
     }
 
-    const checkRuns = result.value
+    const checkRuns = result.value.items
     const now = new Date().toISOString()
 
     yield* database.use('syncChecks.upsert', (db) => {
@@ -255,4 +255,6 @@ export const syncChecks = (
           .run()
       }
     })
+
+    yield* result.value.commitEtag
   })

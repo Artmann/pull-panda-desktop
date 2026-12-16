@@ -10,6 +10,7 @@ import {
   type Reaction
 } from '../schemas/github-rest'
 import { Database } from '../services/database'
+import { EtagStore } from '../services/etag-store'
 import { GitHubRest } from '../services/github-rest'
 import { keepLocallyEditedBody } from '../shared/local-writes'
 import { paginateRest } from '../shared/paginate'
@@ -68,7 +69,9 @@ const fetchReactions = (params: SyncCommentsParams, commentNumericId: number) =>
     ReactionsResponseSchema
   ).pipe(
     Effect.map((result): ReadonlyArray<Reaction> | null =>
-      Option.isNone(result) ? [] : (result.value as ReadonlyArray<Reaction>)
+      Option.isNone(result)
+        ? []
+        : (result.value.items as ReadonlyArray<Reaction>)
     ),
     // The comment was deleted between listing it and reading its reactions.
     // Skip it; the next comments sync removes it. This must not surface as a
@@ -86,7 +89,7 @@ const fetchReactions = (params: SyncCommentsParams, commentNumericId: number) =>
 
 export const syncComments = (
   params: SyncCommentsParams
-): Effect.Effect<void, SyncError, Database | GitHubRest> =>
+): Effect.Effect<void, SyncError, Database | EtagStore | GitHubRest> =>
   Effect.gen(function* () {
     const database = yield* Database
 
@@ -120,7 +123,7 @@ export const syncComments = (
       return
     }
 
-    const commentsData = result.value as ReadonlyArray<IssueComment>
+    const commentsData = result.value.items as ReadonlyArray<IssueComment>
     const now = new Date().toISOString()
 
     const commentEntries = yield* database.use('syncComments.upsert', (db) =>
@@ -169,4 +172,6 @@ export const syncComments = (
         })
       })
     }
+
+    yield* result.value.commitEtag
   })

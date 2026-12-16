@@ -5,6 +5,7 @@ import { modifiedFiles, type NewModifiedFile } from '../../database/schema'
 import { SyncDetailFailedError, type SyncError } from '../errors'
 import { FilesResponseSchema, type ModifiedFile } from '../schemas/github-rest'
 import { Database } from '../services/database'
+import { EtagStore } from '../services/etag-store'
 import { GitHubRest } from '../services/github-rest'
 import { paginateRest } from '../shared/paginate'
 import { reconcileBySoftDelete } from '../shared/reconcile'
@@ -40,7 +41,7 @@ const buildModifiedFileRecord = (
 
 export const syncFiles = (
   params: SyncFilesParams
-): Effect.Effect<void, SyncError, Database | GitHubRest> =>
+): Effect.Effect<void, SyncError, Database | EtagStore | GitHubRest> =>
   Effect.gen(function* () {
     const database = yield* Database
 
@@ -70,7 +71,7 @@ export const syncFiles = (
       return
     }
 
-    const filesData = result.value as ReadonlyArray<ModifiedFile>
+    const filesData = result.value.items as ReadonlyArray<ModifiedFile>
     const now = new Date().toISOString()
 
     yield* database.use('syncFiles', (db) => {
@@ -84,4 +85,6 @@ export const syncFiles = (
         now
       })
     })
+
+    yield* result.value.commitEtag
   })

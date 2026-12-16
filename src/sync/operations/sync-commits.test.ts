@@ -1,7 +1,11 @@
-import { Effect, Layer, Ref } from 'effect'
+import { Effect, Either, Layer, Option, Ref } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { commits, type Commit } from '../../database/schema'
+import { DatabaseQueryError } from '../errors'
+import { Database } from '../services/database'
+import { EtagStore } from '../services/etag-store'
+import { GitHubRest, type ResponseEtag } from '../services/github-rest'
 import {
   makeDatabaseLayerFactory,
   makeRestLayer,
@@ -225,5 +229,46 @@ describe('syncCommits', () => {
     expect(log.inserts.length).toEqual(105)
     expect(log.inserts[0].values.gitHubId).toEqual('sha_0')
     expect(log.inserts[104].values.gitHubId).toEqual('sha_104')
+  })
+
+  it('keeps the old ETag when writing the commits fails', async () => {
+    const savedEtags: string[] = []
+
+    const layer = Layer.mergeAll(
+      Layer.succeed(Database, {
+        use: (operation: string) =>
+          Effect.fail(new DatabaseQueryError({ operation, cause: 'disk full' }))
+      }),
+      Layer.succeed(EtagStore, {
+        get: () => Effect.succeed(Option.none()),
+        remove: () => Effect.void,
+        set: (_key, etag) =>
+          Effect.sync(() => {
+            savedEtags.push(etag)
+          })
+      }),
+      Layer.succeed(GitHubRest, {
+        request: <A>(
+          _route: string,
+          _params: Record<string, unknown>,
+          _schema: unknown,
+          options?: { onEtag?: (etag: ResponseEtag) => void }
+        ) =>
+          Effect.sync(() => {
+            options?.onEtag?.({ etag: '"new"' })
+
+            return Option.some([
+              { sha: 'sha_1', commit: { message: 'one' } }
+            ] as unknown as A)
+          })
+      })
+    )
+
+    const result = await Effect.runPromise(
+      Effect.provide(Effect.either(syncCommits(params)), layer)
+    )
+
+    expect(Either.isLeft(result)).toEqual(true)
+    expect(savedEtags).toEqual([])
   })
 })
