@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, Copy, Loader2 } from 'lucide-react'
+import { CopyToClipboardButton } from '@/app/components/CopyToClipboardButton'
 import { Button } from '@/app/components/ui/button'
 import {
   Card,
@@ -10,15 +11,19 @@ import {
 } from '@/app/components/ui/card'
 
 interface DeviceCodeCardProps {
+  // The browser could not be opened automatically, so the card asks the user
+  // to open the URL themselves.
+  browserOpenFailed?: boolean
+  onOpenUrl: () => void
   userCode: string
   verificationUri: string
-  onOpenUrl: () => void
 }
 
 export function DeviceCodeCard({
+  browserOpenFailed = false,
+  onOpenUrl,
   userCode,
-  verificationUri,
-  onOpenUrl
+  verificationUri
 }: DeviceCodeCardProps) {
   const [copied, setCopied] = useState(false)
 
@@ -44,11 +49,34 @@ export function DeviceCodeCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
+        {browserOpenFailed && (
+          <div
+            className="rounded-md border border-border bg-muted/50 p-3 text-sm"
+            role="alert"
+          >
+            <p>
+              We couldn't open your browser. Open this address yourself and
+              enter the code below.
+            </p>
+            <div className="mt-2 flex items-center gap-1">
+              <code className="truncate font-mono text-xs">
+                {verificationUri}
+              </code>
+              <CopyToClipboardButton
+                label="Copy sign-in address"
+                size="icon-xs"
+                value={verificationUri}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
           <code className="rounded-lg bg-muted px-6 py-4 text-3xl font-semibold tracking-widest">
             {userCode}
           </code>
           <Button
+            aria-label="Copy code"
             variant="outline"
             size="icon"
             onClick={copyCode}
