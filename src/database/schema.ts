@@ -127,7 +127,10 @@ export const comments = sqliteTable(
     syncedAt: text('synced_at').notNull(),
     deletedAt: text('deleted_at')
   },
-  (table) => [index('comments_pull_request_id_idx').on(table.pullRequestId)]
+  (table) => [
+    index('comments_github_id_idx').on(table.gitHubId),
+    index('comments_pull_request_id_idx').on(table.pullRequestId)
+  ]
 )
 
 export type Comment = typeof comments.$inferSelect
@@ -148,7 +151,10 @@ export const commentReactions = sqliteTable(
     syncedAt: text('synced_at').notNull(),
     deletedAt: text('deleted_at')
   },
-  (table) => [index('comment_reactions_comment_id_idx').on(table.commentId)]
+  (table) => [
+    index('comment_reactions_comment_id_idx').on(table.commentId),
+    index('comment_reactions_pull_request_id_idx').on(table.pullRequestId)
+  ]
 )
 
 export type CommentReaction = typeof commentReactions.$inferSelect
