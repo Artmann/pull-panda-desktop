@@ -42,7 +42,7 @@ const RepositorySchema = Schema.Struct({
   owner: Schema.Struct({ login: Schema.String })
 })
 
-const PullRequestNodeSchema = Schema.Struct({
+export const PullRequestNodeSchema = Schema.Struct({
   __typename: Schema.String,
   id: Schema.String,
   number: Schema.Number,

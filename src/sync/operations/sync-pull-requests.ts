@@ -1,16 +1,19 @@
-import { Effect } from 'effect'
+import { Effect, Either, Schema } from 'effect'
 import { eq, inArray } from 'drizzle-orm'
 
 import { pullRequests, type NewPullRequest } from '../../database/schema'
 import {
   SyncHydrationFailedError,
   SyncProbeFailedError,
+  type GraphQLError,
+  type GraphQLErrorEntry,
   type SyncError
 } from '../errors'
 import {
   CombinedProbeResponseSchema,
   MultiAliasResponseSchema,
   ProbePageResponseSchema,
+  PullRequestNodeSchema,
   type ProbeBucket,
   type ProbeNode,
   type PullRequestNode
@@ -392,47 +395,205 @@ const updateProbeFields = (entry: ProbeEntry) =>
     })
   })
 
+// GitHub answers a multi-alias query with partial data when some aliases
+// fail: the failed aliases are null and `errors` names them by path. A node
+// that was deleted or that the viewer lost access to fails with NOT_FOUND or
+// FORBIDDEN, which means the pull request is gone for us.
+const missingNodeErrorTypes = new Set(['FORBIDDEN', 'NOT_FOUND'])
+
+const decodePullRequestNode = Schema.decodeUnknownEither(
+  Schema.NullOr(PullRequestNodeSchema)
+)
+
+interface HydrationBatch {
+  // Ids whose alias resolved, with null for pull requests that are gone.
+  // Ids absent from the map could not be read and must be left alone.
+  nodes: Map<string, PullRequestNode | null>
+  failedIds: ReadonlyArray<string>
+}
+
+function aliasIndexOf(path: GraphQLErrorEntry['path']): number | null {
+  const alias = path?.[0]
+
+  if (typeof alias !== 'string') {
+    return null
+  }
+
+  const match = /^pr(\d+)$/.exec(alias)
+
+  return match ? Number(match[1]) : null
+}
+
+interface AliasErrors {
+  failed: Set<number>
+  missing: Set<number>
+}
+
+// Sorts the errors by the alias they belong to. Returns null when an error is
+// not tied to an alias, since then the whole request failed.
+function groupAliasErrors(
+  chunk: ReadonlyArray<string>,
+  errors: GraphQLError['errors']
+): AliasErrors | null {
+  const grouped: AliasErrors = { failed: new Set(), missing: new Set() }
+
+  for (const entry of errors) {
+    const index = aliasIndexOf(entry.path)
+
+    if (index === null || index >= chunk.length) {
+      return null
+    }
+
+    const isMissing =
+      entry.path?.length === 1 && missingNodeErrorTypes.has(entry.type ?? '')
+
+    if (isMissing) {
+      grouped.missing.add(index)
+    } else {
+      grouped.failed.add(index)
+    }
+  }
+
+  return grouped
+}
+
+// The node one alias resolved to, null when the pull request is gone, or
+// undefined when it could not be read.
+function resolveAlias(
+  data: Record<string, unknown>,
+  index: number,
+  aliasErrors: AliasErrors
+): PullRequestNode | null | undefined {
+  if (aliasErrors.failed.has(index)) {
+    return
+  }
+
+  if (aliasErrors.missing.has(index)) {
+    return null
+  }
+
+  const decoded = decodePullRequestNode(data[`pr${index}`] ?? null)
+
+  return Either.isRight(decoded) ? decoded.right : undefined
+}
+
+// Splits a partial response into the aliases that resolved and those that
+// failed. Returns null when the data can't be used at all.
+function readPartialHydration(
+  chunk: ReadonlyArray<string>,
+  error: GraphQLError
+): HydrationBatch | null {
+  const aliasErrors = groupAliasErrors(chunk, error.errors)
+
+  if (!aliasErrors || typeof error.data !== 'object' || error.data === null) {
+    return null
+  }
+
+  const data = error.data as Record<string, unknown>
+  const failedIds: string[] = []
+  const nodes = new Map<string, PullRequestNode | null>()
+
+  chunk.forEach((id, index) => {
+    const node = resolveAlias(data, index, aliasErrors)
+
+    if (node === undefined) {
+      failedIds.push(id)
+    } else {
+      nodes.set(id, node)
+    }
+  })
+
+  return { failedIds, nodes }
+}
+
+function batchFromResponse(
+  chunk: ReadonlyArray<string>,
+  response: Record<string, unknown>
+): HydrationBatch {
+  const nodes = new Map<string, PullRequestNode | null>()
+
+  chunk.forEach((id, index) => {
+    const node = response[`pr${index}`] as PullRequestNode | null | undefined
+
+    nodes.set(id, node ?? null)
+  })
+
+  return { failedIds: [], nodes }
+}
+
+const hydrateBatch = (
+  chunk: ReadonlyArray<string>
+): Effect.Effect<HydrationBatch, SyncHydrationFailedError, GitHubGraphQL> =>
+  Effect.gen(function* () {
+    const graphql = yield* GitHubGraphQL
+    const query = buildMultiAliasQuery(chunk.length)
+    const variables: Record<string, unknown> = {}
+
+    for (let index = 0; index < chunk.length; index++) {
+      variables[`id${index}`] = chunk[index]
+    }
+
+    return yield* graphql
+      .query(query, variables, MultiAliasResponseSchema)
+      .pipe(
+        Effect.map((response) => batchFromResponse(chunk, response)),
+        Effect.catchAll((cause) => {
+          const partial =
+            cause._tag === 'GraphQLError'
+              ? readPartialHydration(chunk, cause)
+              : null
+
+          if (partial) {
+            return Effect.succeed(partial)
+          }
+
+          return Effect.fail(
+            new SyncHydrationFailedError({ ids: chunk, cause })
+          )
+        })
+      )
+  })
+
+// Hydrates in batches. A failed batch is reported in `failures` and its ids
+// are left out of `nodes`, so the batches that worked are still used.
 const hydratePullRequestNodes = (
   ids: ReadonlyArray<string>
 ): Effect.Effect<
-  Map<string, PullRequestNode | null>,
-  SyncError,
+  {
+    failures: ReadonlyArray<SyncHydrationFailedError>
+    nodes: Map<string, PullRequestNode | null>
+  },
+  never,
   GitHubGraphQL
 > =>
   Effect.gen(function* () {
-    const graphql = yield* GitHubGraphQL
-    const result = new Map<string, PullRequestNode | null>()
+    const failures: SyncHydrationFailedError[] = []
+    const nodes = new Map<string, PullRequestNode | null>()
 
     for (let offset = 0; offset < ids.length; offset += hydrationBatchSize) {
       const chunk = ids.slice(offset, offset + hydrationBatchSize)
-      const query = buildMultiAliasQuery(chunk.length)
-      const variables: Record<string, unknown> = {}
+      const batch = yield* hydrateBatch(chunk).pipe(Effect.either)
 
-      for (let index = 0; index < chunk.length; index++) {
-        variables[`id${index}`] = chunk[index]
+      if (Either.isLeft(batch)) {
+        failures.push(batch.left)
+        continue
       }
 
-      const response = yield* graphql
-        .query(query, variables, MultiAliasResponseSchema)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SyncHydrationFailedError({ ids: chunk, cause }) as SyncError
-          )
+      for (const [id, node] of batch.right.nodes) {
+        nodes.set(id, node)
+      }
+
+      if (batch.right.failedIds.length > 0) {
+        failures.push(
+          new SyncHydrationFailedError({
+            ids: batch.right.failedIds,
+            cause: 'Some pull requests in the batch could not be read'
+          })
         )
-
-      for (let index = 0; index < chunk.length; index++) {
-        const alias = `pr${index}`
-        const node = (response as Record<string, unknown>)[alias] as
-          | PullRequestNode
-          | null
-          | undefined
-
-        result.set(chunk[index], node ?? null)
       }
     }
 
-    return result
+    return { failures, nodes }
   })
 
 const probeAllRelations = (
@@ -509,16 +670,14 @@ const hydrateAndPersistPullRequests = (
     let syncedCount = 0
 
     const fetchedAt = Date.now()
-    const hydrated = yield* hydratePullRequestNodes(ids).pipe(
-      Effect.catchTag('SyncHydrationFailedError', (error) => {
-        errors.push(`Failed to hydrate PRs: ${String(error.cause)}`)
+    const hydrated = yield* hydratePullRequestNodes(ids)
 
-        return Effect.succeed(new Map<string, PullRequestNode | null>())
-      })
-    )
+    for (const failure of hydrated.failures) {
+      errors.push(`Failed to hydrate PRs: ${String(failure.cause)}`)
+    }
 
     for (const id of ids) {
-      const node = hydrated.get(id)
+      const node = hydrated.nodes.get(id)
       const entry = entries.get(id)
 
       if (!node || node.__typename !== 'PullRequest' || !entry) {
@@ -652,12 +811,24 @@ export const syncStalePullRequests = (
 
     const hydrated = yield* hydratePullRequestNodes(stale)
 
+    for (const failure of hydrated.failures) {
+      yield* Effect.logWarning(
+        `Failed to read ${failure.ids.length} stale PRs: ${String(failure.cause)}`
+      )
+    }
+
     const now = new Date().toISOString()
     let deleted = 0
     let updated = 0
 
     for (const id of stale) {
-      const node = hydrated.get(id)
+      // Ids from a failed batch are absent; leave them for the next run
+      // rather than treating them as gone.
+      if (!hydrated.nodes.has(id)) {
+        continue
+      }
+
+      const node = hydrated.nodes.get(id)
 
       if (!node || node.__typename !== 'PullRequest') {
         yield* deletePullRequestData(id)
