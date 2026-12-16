@@ -44,7 +44,7 @@ win.auth = {
 
 win.electron = {
   ...win.electron,
-  getApiPort: () => Promise.resolve(null),
+  getApiConnection: () => Promise.resolve(null),
   getTasks: () => Promise.resolve([]),
   onTaskUpdate: () => (): void => undefined
 }

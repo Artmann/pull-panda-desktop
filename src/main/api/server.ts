@@ -16,6 +16,11 @@ import {
 } from '../../telemetry/span'
 import { type AppEnv } from './effect-handler'
 import { getApiMainWindow, setApiMainWindow } from './main-window-ref'
+import {
+  createApiSecret,
+  hasValidBearerToken,
+  isAllowedHost
+} from './request-guard'
 import { checksRoute } from './routes/checks'
 import { commentsRoute } from './routes/comments'
 import { navigateRoute } from './routes/navigate'
@@ -29,28 +34,75 @@ import { syncsRoute } from './routes/syncs'
 
 let server: Server | null = null
 let apiPort: number | null = null
+let apiSecret: string | null = null
 
 export { getApiMainWindow, setApiMainWindow }
 
-export function getApiPort(): number | null {
-  return apiPort
+export interface ApiConnection {
+  baseUrl: string
+  secret: string
 }
 
-export function startApiServer(getToken: () => string | null): Promise<number> {
+export function getApiConnection(): ApiConnection | null {
+  if (apiPort === null || apiSecret === null) {
+    return null
+  }
+
+  return { baseUrl: `http://127.0.0.1:${apiPort}`, secret: apiSecret }
+}
+
+interface StartApiServerOptions {
+  // The origin the renderer's requests come from. CORS only allows this one.
+  allowedOrigin: string
+  getToken: () => string | null
+}
+
+interface StartedApiServer {
+  port: number
+  secret: string
+}
+
+function userDataFilePath(name: string): string {
+  return path.join(electronApp.getPath('userData'), name)
+}
+
+export function startApiServer({
+  allowedOrigin,
+  getToken
+}: StartApiServerOptions): Promise<StartedApiServer> {
+  const secret = createApiSecret()
+
+  let listeningPort = -1
+
   return new Promise((resolve, reject) => {
     const app = new Hono<AppEnv>()
 
     app.use(
       '*',
       cors({
-        origin: '*',
+        origin: allowedOrigin,
         allowMethods: ['DELETE', 'GET', 'OPTIONS', 'PATCH', 'POST', 'PUT'],
-        // The renderer is cross-origin to the local API server, so the trace
-        // context headers added by `tracedFetch` must be allowed or the CORS
-        // preflight blocks every request.
-        allowHeaders: ['Content-Type', traceIdHeader, parentSpanIdHeader]
+        // The renderer is cross-origin to the local API server, so the auth
+        // and trace context headers added by the API client must be allowed
+        // or the CORS preflight blocks every request.
+        allowHeaders: [
+          'Authorization',
+          'Content-Type',
+          traceIdHeader,
+          parentSpanIdHeader
+        ]
       })
     )
+
+    // Only the renderer (and dev tooling, which reads the secret from
+    // userData) knows the per-launch secret.
+    app.use('*', async (context, next) => {
+      if (!hasValidBearerToken(context.req.header('authorization'), secret)) {
+        return context.json({ error: 'Unauthorized' }, 401)
+      }
+
+      await next()
+    })
 
     app.use('*', async (context, next) => {
       const token = getToken()
@@ -129,6 +181,15 @@ export function startApiServer(getToken: () => string | null): Promise<number> {
     try {
       server = http.createServer(
         async (request: IncomingMessage, response: ServerResponse) => {
+          // Checked before anything else so a DNS-rebound page (whose Host is
+          // its own domain) never reaches the routes.
+          if (!isAllowedHost(request.headers.host, listeningPort)) {
+            response.statusCode = 421
+            response.end('Misdirected request')
+
+            return
+          }
+
           const url = `http://localhost${request.url}`
           const headers = new Headers()
 
@@ -169,22 +230,29 @@ export function startApiServer(getToken: () => string | null): Promise<number> {
         }
       )
 
-      server.listen(0, () => {
+      server.listen(0, '127.0.0.1', () => {
         if (!server) {
           return reject(new Error('Server was unexpectedly null'))
         }
 
         const address = server.address() as AddressInfo
-        apiPort = address.port
 
-        const portFilePath = path.join(
-          electronApp.getPath('userData'),
-          'api-port'
-        )
-        fs.writeFileSync(portFilePath, String(apiPort))
+        listeningPort = address.port
+        apiPort = address.port
+        apiSecret = secret
+
+        fs.writeFileSync(userDataFilePath('api-port'), String(apiPort))
+
+        // Dev tooling (scripts, agents) reads these to call the API. Packaged
+        // builds never write the secret to disk.
+        if (!electronApp.isPackaged) {
+          fs.writeFileSync(userDataFilePath('api-secret'), secret, {
+            mode: 0o600
+          })
+        }
 
         console.log(`API server started on port ${apiPort}`)
-        resolve(apiPort)
+        resolve({ port: apiPort, secret })
       })
 
       server.on('error', reject)
@@ -194,19 +262,23 @@ export function startApiServer(getToken: () => string | null): Promise<number> {
   })
 }
 
-export function stopApiServer(): void {
-  const portFilePath = path.join(electronApp.getPath('userData'), 'api-port')
-
+function removeUserDataFile(name: string): void {
   try {
-    fs.unlinkSync(portFilePath)
+    fs.unlinkSync(userDataFilePath(name))
   } catch {
-    // Port file may not exist.
+    // The file may not exist.
   }
+}
+
+export function stopApiServer(): void {
+  removeUserDataFile('api-port')
+  removeUserDataFile('api-secret')
 
   if (server) {
     server.close()
     server = null
     apiPort = null
+    apiSecret = null
     console.log('API server stopped')
   }
 }

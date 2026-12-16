@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import type { ModifiedFile } from '@/types/pull-request-details'
 import type { PullRequest } from '@/types/pull-request'
 
-import { getBlobImageUrl } from '@/app/lib/api'
+import { fetchBlobImageUrl } from '@/app/lib/api'
 
 interface ImageFileViewProps {
   file: ModifiedFile
@@ -27,19 +27,25 @@ export function ImageFileView({
     }
 
     let cancelled = false
+    let objectUrl: string | null = null
 
     setLoadState('loading')
 
-    getBlobImageUrl({
+    fetchBlobImageUrl({
       filePath: file.filePath,
       owner: pullRequest.repositoryOwner,
       repo: pullRequest.repositoryName,
       sha: blobSha
     })
       .then((url) => {
-        if (!cancelled) {
-          setSource(url)
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+
+          return
         }
+
+        objectUrl = url
+        setSource(url)
       })
       .catch(() => {
         if (!cancelled) {
@@ -49,6 +55,10 @@ export function ImageFileView({
 
     return () => {
       cancelled = true
+
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+      }
     }
   }, [
     blobSha,

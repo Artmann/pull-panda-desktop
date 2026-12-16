@@ -20,7 +20,7 @@ import {
 import { pullRequests } from './database/schema'
 import { ipcChannels } from './lib/ipc/channels'
 import {
-  getApiPort,
+  getApiConnection,
   setApiMainWindow,
   startApiServer,
   stopApiServer
@@ -86,6 +86,7 @@ import type {
   TelemetryBatch
 } from './telemetry/types'
 import { loadToken } from './auth'
+import { rendererOrigin } from './main/api/request-guard'
 import {
   clearStoredToken,
   getCurrentUser,
@@ -145,8 +146,8 @@ function handleWithSpan<Args extends unknown[], Result>(
 }
 
 function setupIpcHandlers(): void {
-  handleWithSpan(ipcChannels.ApiGetPort, () => {
-    return getApiPort()
+  handleWithSpan(ipcChannels.ApiGetConnection, () => {
+    return getApiConnection()
   })
 
   handleWithSpan(ipcChannels.GetBootstrapData, () => {
@@ -612,7 +613,10 @@ async function initializeServices(): Promise<
 
   const runtime = initializeAppRuntime(loadToken)
 
-  await startApiServer(loadToken)
+  await startApiServer({
+    allowedOrigin: rendererOrigin(MAIN_WINDOW_VITE_DEV_SERVER_URL),
+    getToken: loadToken
+  })
 
   return runtime
 }

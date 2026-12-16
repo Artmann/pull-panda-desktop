@@ -1,5 +1,5 @@
 export const ipcChannels = {
-  ApiGetPort: 'api:get-port',
+  ApiGetConnection: 'api:get-connection',
   AuthClearToken: 'auth:clear-token',
   AuthGetToken: 'auth:get-token',
   AuthGetUser: 'auth:get-user',

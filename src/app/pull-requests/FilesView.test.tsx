@@ -203,8 +203,17 @@ describe('FilesView', () => {
 
   it('renders an image preview for image files instead of the diff', async () => {
     window.electron = {
-      getApiPort: vi.fn().mockResolvedValue(54321)
+      getApiConnection: vi.fn().mockResolvedValue({
+        baseUrl: 'http://127.0.0.1:54321',
+        secret: 'test-secret'
+      })
     } as unknown as typeof window.electron
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(new Blob(['png'])))
+
+    vi.stubGlobal('fetch', fetchMock)
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:logo')
+    URL.revokeObjectURL = vi.fn()
 
     const pullRequest = createFilesViewPullRequest({
       repositoryOwner: 'octocat',
@@ -230,10 +239,20 @@ describe('FilesView', () => {
 
     const image = await screen.findByAltText('assets/logo.png')
 
-    expect(image.getAttribute('src')).toEqual(
-      'http://localhost:54321/api/repos/octocat/demo/blobs/abc123?path=assets%2Flogo.png'
-    )
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+
+    expect({
+      authorization: new Headers(init.headers).get('Authorization'),
+      source: image.getAttribute('src'),
+      url
+    }).toEqual({
+      authorization: 'Bearer test-secret',
+      source: 'blob:logo',
+      url: 'http://127.0.0.1:54321/api/repos/octocat/demo/blobs/abc123?path=assets%2Flogo.png'
+    })
     expect(screen.queryByText('No changes to display.')).not.toBeInTheDocument()
+
+    vi.unstubAllGlobals()
   })
 
   it('sorts dotfiles and dotfolders after regular files', async () => {

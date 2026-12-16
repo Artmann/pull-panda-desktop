@@ -177,7 +177,12 @@ describe('App', () => {
       resourceUpdatedCallback = null
 
       vi.stubGlobal('electron', {
-        getApiPort: vi.fn().mockResolvedValue(3000),
+        getApiConnection: vi
+          .fn()
+          .mockResolvedValue({
+            baseUrl: 'http://127.0.0.1:3000',
+            secret: 'test-secret'
+          }),
         getBootstrapData: vi.fn().mockResolvedValue(null),
         getTasks: vi.fn().mockResolvedValue([]),
         onNavigateTo: vi.fn().mockReturnValue(() => {
