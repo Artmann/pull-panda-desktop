@@ -27,7 +27,15 @@ export const DatabaseLive: Layer.Layer<Database> = Layer.succeed(Database, {
         }
 
         return Effect.try({
-          try: () => fn(getDatabase()),
+          // Each `use` is one unit of work: its statements (a delete across
+          // every table, a reconcile's upserts and soft-deletes) commit
+          // together, or roll back together when one of them throws. sql.js
+          // has a single connection, so `fn` keeps using `db` directly.
+          try: () => {
+            const db = getDatabase()
+
+            return db.transaction(() => fn(db))
+          },
           catch: (cause) => new DatabaseQueryError({ operation, cause })
         })
       }
