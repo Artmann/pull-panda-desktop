@@ -10,9 +10,37 @@ import {
 } from './command-palette-utils'
 import { useCommandContext } from './context'
 import { commandRegistry } from './registry'
-import type { Command, CommandOption } from './types'
+import type { Command, CommandContext, CommandOption } from './types'
 
 type CommandPaletteState = ReturnType<typeof useCommandPalette>
+
+const noCommandGroups = new Map<string, Command[]>()
+
+function useAvailableCommands({
+  context,
+  open,
+  query
+}: {
+  context: CommandContext
+  open: boolean
+  query: string
+}): { commandGroups: Map<string, Command[]>; filteredCommands: Command[] } {
+  // Checking every command's availability is wasted work while the palette is
+  // closed, and the context changes on every navigation.
+  const commandGroups = useMemo(
+    () =>
+      open
+        ? groupCommands(commandRegistry.listAvailable(context), query)
+        : noCommandGroups,
+    [context, open, query]
+  )
+  const filteredCommands = useMemo(
+    () => Array.from(commandGroups.values()).flat(),
+    [commandGroups]
+  )
+
+  return { commandGroups, filteredCommands }
+}
 
 export function useCommandPalette() {
   const [open, setOpen] = useState(false)
@@ -23,11 +51,11 @@ export function useCommandPalette() {
 
   const { context } = useCommandContext()
 
-  const commandGroups = groupCommands(
-    commandRegistry.listAvailable(context),
+  const { commandGroups, filteredCommands } = useAvailableCommands({
+    context,
+    open,
     query
-  )
-  const filteredCommands = Array.from(commandGroups.values()).flat()
+  })
 
   const paramOptions = useMemo(
     () =>

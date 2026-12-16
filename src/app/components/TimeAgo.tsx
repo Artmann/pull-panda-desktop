@@ -7,6 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger
 } from '@/app/components/ui/tooltip'
+import { useMinuteClock } from '../lib/minute-clock'
 import { cn } from '../lib/utils'
 
 // eslint-disable-next-line import/no-named-as-default-member
@@ -19,6 +20,9 @@ export function TimeAgo({
   className?: string
   dateTime: string
 }): ReactElement {
+  // Re-renders once a minute so "5min ago" doesn't go stale.
+  useMinuteClock()
+
   const date = dayjs(dateTime)
   const formattedDate = date.format('MMMM D, YYYY [at] h:mm A')
 
