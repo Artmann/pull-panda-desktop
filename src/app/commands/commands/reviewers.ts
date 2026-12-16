@@ -1,13 +1,11 @@
 import { UserPlus } from 'lucide-react'
 
-import { requestReviewers } from '@/app/lib/api'
 import {
   buildReviewerCandidates,
   type ReviewerCandidate,
   type ReviewerSection
 } from '@/app/pull-requests/build-reviewer-candidates'
-import { runPullRequestMutation } from '@/app/pull-requests/run-pull-request-mutation'
-import { recentReviewersActions } from '@/app/store/recent-reviewers-slice'
+import { setReviewerRequested } from '@/app/pull-requests/reviewer-actions'
 
 import { commandRegistry } from '../registry'
 import { getStore } from '../store-accessor'
@@ -95,33 +93,11 @@ commandRegistry.register<ReviewerCandidate>({
       return
     }
 
-    const pullRequest = context.pullRequest
-    const previous = pullRequest.requestedReviewers
-    const repoFullName = `${pullRequest.repositoryOwner}/${pullRequest.repositoryName}`
-
-    runPullRequestMutation({
-      changes: {
-        requestedReviewers: [
-          ...previous,
-          { avatarUrl: candidate.avatarUrl, login: candidate.login }
-        ]
-      },
-      dispatch: store.dispatch,
-      errorMessage: 'Failed to assign reviewer',
-      onOptimistic: () =>
-        store.dispatch(
-          recentReviewersActions.recordUsage({
-            avatarUrl: candidate.avatarUrl,
-            login: candidate.login,
-            repoFullName
-          })
-        ),
-      pullRequest,
-      request: () =>
-        requestReviewers({
-          logins: [candidate.login],
-          pullRequestId: pullRequest.id
-        })
+    setReviewerRequested({
+      pullRequestId: context.pullRequest.id,
+      requested: true,
+      reviewer: { avatarUrl: candidate.avatarUrl, login: candidate.login },
+      store
     })
   }
 })

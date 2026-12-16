@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, type RefObject } from 'react'
 
-import { removeReviewers, requestReviewers } from '@/app/lib/api'
-import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
-import { recentReviewersActions } from '@/app/store/recent-reviewers-slice'
+import { useAppSelector, useAppStore } from '@/app/store/hooks'
 import type { PullRequest } from '@/types/pull-request'
 
 import type { CodeownerEntry, Collaborator } from '@/app/lib/api'
@@ -13,7 +11,7 @@ import {
   type ReviewerCandidate,
   type ReviewerSection
 } from './build-reviewer-candidates'
-import { runPullRequestMutation } from './run-pull-request-mutation'
+import { setReviewerRequested } from './reviewer-actions'
 
 const emptyCodeowners: CodeownerEntry[] = []
 const emptyCollaborators: Collaborator[] = []
@@ -112,45 +110,16 @@ export function useToggleReviewer(
   pullRequest: PullRequest,
   requestedLogins: Set<string>
 ): (candidate: ReviewerCandidate) => void {
-  const dispatch = useAppDispatch()
-  const repoFullName = `${pullRequest.repositoryOwner}/${pullRequest.repositoryName}`
+  const store = useAppStore()
 
   return useCallback(
-    (candidate: ReviewerCandidate) => {
-      const isRequested = requestedLogins.has(candidate.login)
-      const previous = pullRequest.requestedReviewers
-
-      const optimisticReviewers = isRequested
-        ? previous.filter((reviewer) => reviewer.login !== candidate.login)
-        : [
-            ...previous,
-            { avatarUrl: candidate.avatarUrl, login: candidate.login }
-          ]
-
-      const action = isRequested ? removeReviewers : requestReviewers
-
-      runPullRequestMutation({
-        changes: { requestedReviewers: optimisticReviewers },
-        dispatch,
-        errorMessage: isRequested
-          ? 'Failed to remove reviewer'
-          : 'Failed to request reviewer',
-        onOptimistic: () => {
-          if (!isRequested) {
-            dispatch(
-              recentReviewersActions.recordUsage({
-                avatarUrl: candidate.avatarUrl,
-                login: candidate.login,
-                repoFullName
-              })
-            )
-          }
-        },
-        pullRequest,
-        request: () =>
-          action({ logins: [candidate.login], pullRequestId: pullRequest.id })
-      })
-    },
-    [dispatch, pullRequest, repoFullName, requestedLogins]
+    (candidate: ReviewerCandidate) =>
+      setReviewerRequested({
+        pullRequestId: pullRequest.id,
+        requested: !requestedLogins.has(candidate.login),
+        reviewer: { avatarUrl: candidate.avatarUrl, login: candidate.login },
+        store
+      }),
+    [pullRequest.id, requestedLogins, store]
   )
 }
