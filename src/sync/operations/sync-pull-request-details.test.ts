@@ -1,6 +1,10 @@
+import { eq } from 'drizzle-orm'
 import { Duration, Effect, Fiber, Layer, Option, Ref } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { makeInMemoryDatabase } from '../../database/__test-helpers__/in-memory-database'
+import { pullRequests } from '../../database/schema'
+import { createPullRequestFixture } from '../../main/api/operations/__test-helpers__/fixtures'
 import { NotFoundError, SyncDetailFailedError } from '../errors'
 import { Database } from '../services/database'
 import { EtagStore } from '../services/etag-store'
@@ -300,5 +304,70 @@ describe('sync-pull-request-details orchestration', () => {
     const followupRestCalls = await Effect.runPromise(Ref.get(restCalls))
 
     expect(followupRestCalls).toEqual(baselineRestCalls)
+  })
+})
+
+describe('sync-pull-request-details freshness markers', () => {
+  it('records the updatedAt read when the sync started, not a later one', async () => {
+    const database = await makeInMemoryDatabase()
+
+    database
+      .insert(pullRequests)
+      .values(
+        createPullRequestFixture({
+          fingerprint: 'fingerprint-before',
+          id: params.pullRequestId,
+          updatedAt: '2026-06-11T10:00:00Z'
+        })
+      )
+      .run()
+
+    const RealDatabase = Layer.succeed(Database, {
+      use: <A>(_operation: string, fn: (db: never) => A) =>
+        Effect.sync(() => fn(database as never))
+    })
+
+    // A list sync lands while the details are syncing and bumps the PR.
+    const concurrentUpdate: NamedOperation = {
+      name: 'ConcurrentUpdate',
+      effect: Effect.sync(() => {
+        database
+          .update(pullRequests)
+          .set({
+            fingerprint: 'fingerprint-after',
+            updatedAt: '2026-06-11T10:05:00Z'
+          })
+          .where(eq(pullRequests.id, params.pullRequestId))
+          .run()
+      })
+    }
+
+    await Effect.runPromise(
+      Effect.provide(
+        runDetailsWithOperations(params, [concurrentUpdate]),
+        Layer.mergeAll(
+          RealDatabase,
+          StubGitHubRest,
+          StubGitHubGraphQL,
+          StubEtagStore
+        )
+      )
+    )
+
+    const row = database
+      .select({
+        detailsFingerprint: pullRequests.detailsFingerprint,
+        detailsUpdatedAt: pullRequests.detailsUpdatedAt,
+        updatedAt: pullRequests.updatedAt
+      })
+      .from(pullRequests)
+      .where(eq(pullRequests.id, params.pullRequestId))
+      .get()
+
+    expect(row).toEqual({
+      detailsFingerprint: 'fingerprint-before',
+      detailsUpdatedAt: '2026-06-11T10:00:00Z',
+      updatedAt: '2026-06-11T10:05:00Z'
+    })
   })
 })

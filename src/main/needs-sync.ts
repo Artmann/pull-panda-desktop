@@ -3,9 +3,10 @@ const oneDayMs = 24 * 60 * 60 * 1000
 const recentSafetyIntervalMs = 10 * 60_000
 const staleSafetyIntervalMs = 30 * 60_000
 
-interface SyncCandidate {
+export interface SyncCandidate {
   detailsFingerprint: string | null
   detailsSyncedAt: string | null
+  detailsUpdatedAt: string | null
   fingerprint: string | null
   id: string
   state: string
@@ -24,6 +25,12 @@ function isUpdatedSinceDetailsSync(pullRequest: SyncCandidate): boolean {
     return true
   }
 
+  if (pullRequest.detailsUpdatedAt !== null) {
+    return pullRequest.updatedAt !== pullRequest.detailsUpdatedAt
+  }
+
+  // Synced before `detailsUpdatedAt` was recorded: fall back to comparing
+  // GitHub's timestamp with the local time of the last sync.
   return (
     new Date(pullRequest.updatedAt).getTime() >
     new Date(pullRequest.detailsSyncedAt).getTime()

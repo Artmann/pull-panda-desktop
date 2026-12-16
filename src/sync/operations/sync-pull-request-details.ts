@@ -128,19 +128,27 @@ export const runDetailsWithOperations = (
       `Starting detail sync for PR #${params.pullNumber} in ${params.owner}/${params.repositoryName}`
     )
 
-    // Read before syncing so that a fingerprint that moves mid-sync still
-    // differs from the stored one and triggers another pass.
-    const fingerprintAtStart = yield* database
-      .use('syncDetails.readFingerprint', (db) =>
+    // Read before syncing so that a fingerprint or `updatedAt` that moves
+    // mid-sync still differs from the stored one and triggers another pass.
+    const stateAtStart = yield* database
+      .use('syncDetails.readStateAtStart', (db) =>
         db
-          .select({ fingerprint: pullRequests.fingerprint })
+          .select({
+            fingerprint: pullRequests.fingerprint,
+            updatedAt: pullRequests.updatedAt
+          })
           .from(pullRequests)
           .where(eq(pullRequests.id, params.pullRequestId))
           .get()
       )
       .pipe(
-        Effect.map((row) => row?.fingerprint ?? null),
-        Effect.catchAll(() => Effect.succeed(null))
+        Effect.map((row) => ({
+          fingerprint: row?.fingerprint ?? null,
+          updatedAt: row?.updatedAt ?? null
+        })),
+        Effect.catchAll(() =>
+          Effect.succeed({ fingerprint: null, updatedAt: null })
+        )
       )
 
     for (const operation of operations) {
@@ -178,8 +186,9 @@ export const runDetailsWithOperations = (
         .use('syncDetails.markCompleted', (db) => {
           db.update(pullRequests)
             .set({
-              detailsFingerprint: fingerprintAtStart,
-              detailsSyncedAt: new Date().toISOString()
+              detailsFingerprint: stateAtStart.fingerprint,
+              detailsSyncedAt: new Date().toISOString(),
+              detailsUpdatedAt: stateAtStart.updatedAt
             })
             .where(eq(pullRequests.id, params.pullRequestId))
             .run()

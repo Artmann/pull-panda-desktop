@@ -52,6 +52,11 @@ export const pullRequests = sqliteTable('pull_requests', {
   fingerprint: text('fingerprint'),
   detailsFingerprint: text('details_fingerprint'),
 
+  // GitHub's `updatedAt` for the PR, read when the last details sync started.
+  // Comparing it with the current `updatedAt` catches changes made while that
+  // sync ran, without comparing GitHub's clock to ours.
+  detailsUpdatedAt: text('details_updated_at'),
+
   // GitHub's verdict on whether the branch's review rules are met (APPROVED,
   // CHANGES_REQUESTED or REVIEW_REQUIRED), or null when no rule applies.
   reviewDecision: text('review_decision'),
