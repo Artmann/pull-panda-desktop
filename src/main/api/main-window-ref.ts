@@ -6,6 +6,6 @@ export function getApiMainWindow(): BrowserWindow | null {
   return mainWindowRef
 }
 
-export function setApiMainWindow(window: BrowserWindow): void {
+export function setApiMainWindow(window: BrowserWindow | null): void {
   mainWindowRef = window
 }

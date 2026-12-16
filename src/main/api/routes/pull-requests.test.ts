@@ -176,3 +176,61 @@ describe('PATCH /:pullRequestId', () => {
     expect(operationMocks.updatePullRequest).not.toHaveBeenCalled()
   })
 })
+
+const mergePullRequest = (body: unknown) =>
+  makeApp().request('/pr_1/merge', {
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json' },
+    method: 'POST'
+  })
+
+describe('POST /:pullRequestId/merge', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('passes a valid merge method to mergePullRequest', async () => {
+    operationMocks.mergePullRequest.mockReturnValue(
+      Effect.succeed({ merged: true })
+    )
+
+    const response = await mergePullRequest({
+      mergeMethod: 'squash',
+      owner: 'octocat',
+      pullNumber: 42,
+      repo: 'demo'
+    })
+
+    expect(response.status).toEqual(200)
+    expect(operationMocks.mergePullRequest).toHaveBeenCalledWith({
+      commitMessage: undefined,
+      commitTitle: undefined,
+      deleteBranch: false,
+      mergeMethod: 'squash',
+      owner: 'octocat',
+      pullNumber: 42,
+      pullRequestId: 'pr_1',
+      repo: 'demo',
+      token: 'token_123'
+    })
+  })
+
+  it('rejects an unknown merge method without calling mergePullRequest', async () => {
+    const response = await mergePullRequest({
+      mergeMethod: 'fast-forward',
+      owner: 'octocat',
+      pullNumber: 42,
+      repo: 'demo'
+    })
+
+    expect({ json: await response.json(), status: response.status }).toEqual({
+      json: {
+        error: {
+          message: 'mergeMethod: must be one of merge, rebase or squash'
+        }
+      },
+      status: 400
+    })
+    expect(operationMocks.mergePullRequest).not.toHaveBeenCalled()
+  })
+})
