@@ -5,7 +5,10 @@ import { Button } from '@/app/components/ui/button'
 import { Textarea } from '@/app/components/ui/textarea'
 import { useAuth } from '@/app/lib/store/authContext'
 import { startPendingReview } from '@/app/pull-requests/start-pending-review'
-import { getDraftKeyForInlineComment } from '@/app/store/drafts-slice'
+import {
+  draftsActions,
+  getDraftKeyForInlineComment
+} from '@/app/store/drafts-slice'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
 import { pendingReviewCommentsActions } from '@/app/store/pending-review-comments-slice'
 import { useDraft } from '@/app/store/use-draft'
@@ -49,7 +52,6 @@ export const InlineCommentInput = memo(function InlineCommentInput({
     clearDraft
   } = useDraft(draftKey)
   const [localBody, setLocalBody] = useState(draftBody)
-  const [isSubmitting, setIsSubmitting] = useState(false)
 
   const syncDraft = () => {
     // Sync to draft store for persistence
@@ -63,36 +65,23 @@ export const InlineCommentInput = memo(function InlineCommentInput({
     onCancel()
   }
 
-  const ensurePendingReview = async () => {
-    if (pendingReview) {
-      return true
-    }
-
-    return startPendingReview({ dispatch, pullRequest })
-  }
-
-  const handleSubmit = async () => {
+  // Adds the comment straight away and starts the review in the background
+  // when there is none yet. Pending comments stay local until the review is
+  // submitted, so only starting the review can fail here; that takes the
+  // comment back out and restores the draft so nothing typed is lost.
+  const handleSubmit = () => {
     const trimmedBody = localBody.trim()
 
     if (!trimmedBody) {
       return
     }
 
-    setIsSubmitting(true)
-
-    const reviewStarted = await ensurePendingReview()
-
-    if (!reviewStarted) {
-      setIsSubmitting(false)
-
-      return
-    }
-
     const commentId = `temp-${crypto.randomUUID()}`
+    const pullRequestId = pullRequest.id
 
     dispatch(
       pendingReviewCommentsActions.addComment({
-        pullRequestId: pullRequest.id,
+        pullRequestId,
         comment: {
           body: trimmedBody,
           id: commentId,
@@ -104,8 +93,25 @@ export const InlineCommentInput = memo(function InlineCommentInput({
     )
 
     clearDraft()
-    setIsSubmitting(false)
     onCancel()
+
+    if (pendingReview) {
+      return
+    }
+
+    startPendingReview({
+      dispatch,
+      onFailure: () => {
+        dispatch(
+          pendingReviewCommentsActions.removeComment({
+            commentId,
+            pullRequestId
+          })
+        )
+        dispatch(draftsActions.setDraft({ body: trimmedBody, key: draftKey }))
+      },
+      pullRequest
+    })
   }
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -137,7 +143,6 @@ export const InlineCommentInput = memo(function InlineCommentInput({
           <Textarea
             autoFocus
             className="min-h-16 text-sm bg-background"
-            disabled={isSubmitting}
             placeholder="Add a comment..."
             value={localBody}
             onBlur={syncDraft}
@@ -153,7 +158,6 @@ export const InlineCommentInput = memo(function InlineCommentInput({
 
             <div className="flex items-center gap-2">
               <Button
-                disabled={isSubmitting}
                 size="sm"
                 variant="outline"
                 onClick={handleCancel}
@@ -162,7 +166,7 @@ export const InlineCommentInput = memo(function InlineCommentInput({
               </Button>
 
               <Button
-                disabled={!localBody.trim() || isSubmitting}
+                disabled={!localBody.trim()}
                 onClick={handleSubmit}
                 size="sm"
               >

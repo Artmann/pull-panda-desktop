@@ -81,9 +81,7 @@ export function PullRequestFooterActions({
   }
 
   const handleStartReview = () => {
-    startPendingReview({ dispatch, pullRequest }).catch(() => {
-      // startPendingReview already rolls the store back and shows a toast.
-    })
+    startPendingReview({ dispatch, pullRequest })
   }
 
   return (
