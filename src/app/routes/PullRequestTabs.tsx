@@ -1,4 +1,4 @@
-import { useMemo, type ComponentType, type ReactElement } from 'react'
+import { useMemo, useState, type ComponentType, type ReactElement } from 'react'
 import { shallowEqual } from 'react-redux'
 
 import {
@@ -23,6 +23,7 @@ import { FilesView } from '../pull-requests/FilesView'
 import { Overview } from '../pull-requests/Overview'
 import { TasksTab } from '../pull-requests/tasks/TasksTab'
 import { useDerivedTaskGroups } from '../pull-requests/tasks/use-derived-tasks'
+import { visitTab } from './pull-request-tab'
 
 interface TabBadge {
   label: string
@@ -203,6 +204,31 @@ function PullRequestTabPanel({
   )
 }
 
+/**
+ * The tabs to keep mounted: each one is mounted on its first visit and then
+ * stays mounted while hidden, so switching back keeps its state (drafts,
+ * expanded rows, scroll position) and is instant. Tabs that were never opened
+ * aren't rendered, so they don't subscribe to the store or lay out diffs.
+ */
+function useVisitedTabs(
+  id: string | undefined,
+  activeTab: string
+): readonly string[] {
+  const [visited, setVisited] = useState(() =>
+    visitTab({ pullRequestId: id, tabs: [] }, id, activeTab)
+  )
+
+  const next = visitTab(visited, id, activeTab)
+
+  // Adjusting state while rendering, as React recommends over an effect:
+  // React re-renders straight away with the new value.
+  if (next !== visited) {
+    setVisited(next)
+  }
+
+  return next.tabs
+}
+
 interface PullRequestTabsProps {
   activeTab: string
   id: string | undefined
@@ -218,6 +244,7 @@ export function PullRequestTabs({
 }: PullRequestTabsProps): ReactElement {
   const tabs = usePullRequestTabs(id, pullRequest)
   const isWide = tabs.find((tab) => tab.id === activeTab)?.width === 'wide'
+  const visitedTabs = useVisitedTabs(id, activeTab)
 
   return (
     <Tabs
@@ -246,15 +273,17 @@ export function PullRequestTabs({
       </div>
 
       <div className="flex-1">
-        {tabs.map((tab) => (
-          <PullRequestTabPanel
-            key={tab.id}
-            activeTab={activeTab}
-            id={id}
-            pullRequest={pullRequest}
-            tab={tab}
-          />
-        ))}
+        {tabs
+          .filter((tab) => visitedTabs.includes(tab.id))
+          .map((tab) => (
+            <PullRequestTabPanel
+              key={tab.id}
+              activeTab={activeTab}
+              id={id}
+              pullRequest={pullRequest}
+              tab={tab}
+            />
+          ))}
       </div>
     </Tabs>
   )
