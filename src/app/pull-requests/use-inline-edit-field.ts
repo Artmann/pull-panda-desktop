@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { updatePullRequest } from '@/app/lib/api'
 import { useAppDispatch } from '@/app/store/hooks'
@@ -22,15 +22,22 @@ interface UseInlineEditFieldOptions {
   initialDraft: string
   buildSave: (draft: string) => SaveDecision | null
   errorMessage: string
+  // Saves of the same field share this key with other edits of that field,
+  // so they reach GitHub in order. See `runPullRequestMutation`.
+  serialKey: string
 }
 
 export function useInlineEditField({
   pullRequest,
   initialDraft,
   buildSave,
-  errorMessage
+  errorMessage,
+  serialKey
 }: UseInlineEditFieldOptions) {
   const [isEditing, setIsEditing] = useState(false)
+  // Set synchronously, unlike the state above, so a blur that fires as the
+  // editor unmounts after Enter or Escape cannot save a second time.
+  const isEditingRef = useRef(false)
   const [draft, setDraft] = useState('')
   const dispatch = useAppDispatch()
   const isMerged = pullRequest.state === 'MERGED'
@@ -40,16 +47,24 @@ export function useInlineEditField({
       return
     }
 
+    isEditingRef.current = true
     setDraft(initialDraft)
     setIsEditing(true)
   }
 
   const cancel = () => {
+    isEditingRef.current = false
     setIsEditing(false)
     setDraft('')
   }
 
   const save = () => {
+    if (!isEditingRef.current) {
+      return
+    }
+
+    isEditingRef.current = false
+
     const decision = buildSave(draft)
 
     if (!decision) {
@@ -72,7 +87,8 @@ export function useInlineEditField({
           pullNumber: pullRequest.number,
           pullRequestId: pullRequest.id,
           repo: pullRequest.repositoryName
-        })
+        }),
+      serialKey
     })
   }
 
