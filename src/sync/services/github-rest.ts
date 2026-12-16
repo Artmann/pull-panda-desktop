@@ -142,8 +142,16 @@ export function classifyRestError(
   return new NetworkError({ route, cause: error })
 }
 
+export interface ResponseEtag {
+  etag: string
+  lastModified?: string
+}
+
 interface RestRequestOptions {
   etagKey?: ETagKey
+  // When set, the response ETag is handed to the caller instead of being
+  // saved, so the caller can save it once the data is written.
+  onEtag?: (etag: ResponseEtag) => void
 }
 
 type EtagStoreService = Context.Tag.Service<EtagStore>
@@ -183,18 +191,24 @@ function loadCachedEtag(
 
 function persistEtag(
   etagStore: EtagStoreService,
-  etagKey: ETagKey | undefined,
+  options: RestRequestOptions | undefined,
   responseHeaders: Record<string, string>
 ): Effect.Effect<void> {
+  const etagKey = options?.etagKey
   const etagHeader = responseHeaders['etag']
+  const lastModified = responseHeaders['last-modified']
 
   if (!etagKey || !etagHeader) {
     return Effect.void
   }
 
-  return Effect.ignore(
-    etagStore.set(etagKey, etagHeader, responseHeaders['last-modified'])
-  )
+  const onEtag = options?.onEtag
+
+  if (onEtag) {
+    return Effect.sync(() => onEtag({ etag: etagHeader, lastModified }))
+  }
+
+  return Effect.ignore(etagStore.set(etagKey, etagHeader, lastModified))
 }
 
 export class GitHubRest extends Context.Tag('sync/GitHubRest')<
@@ -285,7 +299,7 @@ export const GitHubRestLive: Layer.Layer<
 
           // Persist ETag only after a successful decode — otherwise a failure
           // here can cause the next run to get a 304 for data we never stored.
-          yield* persistEtag(etagStore, options?.etagKey, responseHeaders)
+          yield* persistEtag(etagStore, options, responseHeaders)
 
           return Option.some(decoded)
         })

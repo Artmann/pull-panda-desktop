@@ -3,7 +3,6 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 
 import {
   comments,
-  reviewThreads,
   reviews,
   type NewComment,
   type NewReview
@@ -203,7 +202,9 @@ const fetchReviewCommentReactions = (
     ReactionsResponseSchema
   ).pipe(
     Effect.map((result): ReadonlyArray<Reaction> | null =>
-      Option.isNone(result) ? [] : (result.value as ReadonlyArray<Reaction>)
+      Option.isNone(result)
+        ? []
+        : (result.value.items as ReadonlyArray<Reaction>)
     ),
     // The comment was deleted between listing it and reading its reactions.
     // Skip it; the next comments sync removes it. This must not surface as a
@@ -218,42 +219,6 @@ const fetchReviewCommentReactions = (
         }) as SyncError
     )
   )
-
-const hasOrphanReviews = (pullRequestId: string) =>
-  Effect.gen(function* () {
-    const database = yield* Database
-
-    return yield* database.use('syncReviews.orphanCheck', (db) => {
-      const threads = db
-        .select()
-        .from(reviewThreads)
-        .where(
-          and(
-            eq(reviewThreads.pullRequestId, pullRequestId),
-            isNull(reviewThreads.deletedAt)
-          )
-        )
-        .all()
-
-      if (threads.length === 0) {
-        return false
-      }
-
-      const reviewCommentRows = db
-        .select()
-        .from(comments)
-        .where(
-          and(
-            eq(comments.pullRequestId, pullRequestId),
-            isNull(comments.deletedAt),
-            isNotNull(comments.path)
-          )
-        )
-        .all()
-
-      return reviewCommentRows.length === 0
-    })
-  })
 
 const upsertReviews = (
   reviewsData: ReadonlyArray<Review>,
@@ -385,24 +350,9 @@ export const syncReviews = (
   params: SyncReviewsParams
 ): Effect.Effect<void, SyncError, Database | GitHubRest | EtagStore> =>
   Effect.gen(function* () {
-    const etagStore = yield* EtagStore
     const now = new Date().toISOString()
 
     const reviewsResult = yield* fetchReviews(params)
-
-    const reviewCommentsEtagKey = {
-      endpointType: reviewCommentsEndpointType,
-      resourceId: params.pullRequestId
-    }
-
-    const orphan = yield* hasOrphanReviews(params.pullRequestId)
-
-    if (orphan) {
-      yield* etagStore
-        .remove(reviewCommentsEtagKey)
-        .pipe(Effect.catchAll(() => Effect.void))
-    }
-
     const commentsFetchedAt = Date.now()
     const commentsResult = yield* fetchReviewComments(params)
 
@@ -413,8 +363,10 @@ export const syncReviews = (
     let reviewIdMap = new Map<number, string>()
 
     if (Option.isSome(reviewsResult)) {
-      const reviewsData = reviewsResult.value as ReadonlyArray<Review>
+      const reviewsData = reviewsResult.value.items as ReadonlyArray<Review>
       reviewIdMap = yield* upsertReviews(reviewsData, params.pullRequestId, now)
+
+      yield* reviewsResult.value.commitEtag
     }
 
     if (Option.isSome(commentsResult)) {
@@ -422,11 +374,14 @@ export const syncReviews = (
         reviewIdMap = yield* buildReviewIdMapFromExisting(params.pullRequestId)
       }
 
-      const commentsData = commentsResult.value as ReadonlyArray<ReviewComment>
+      const commentsData = commentsResult.value
+        .items as ReadonlyArray<ReviewComment>
 
       yield* upsertReviewComments(params, commentsData, reviewIdMap, {
         fetchedAt: commentsFetchedAt,
         now
       })
+
+      yield* commentsResult.value.commitEtag
     }
   })

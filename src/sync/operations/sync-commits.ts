@@ -5,6 +5,7 @@ import { commits, type NewCommit } from '../../database/schema'
 import { SyncDetailFailedError, type SyncError } from '../errors'
 import { CommitsResponseSchema, type Commit } from '../schemas/github-rest'
 import { Database } from '../services/database'
+import { EtagStore } from '../services/etag-store'
 import { GitHubRest } from '../services/github-rest'
 import { paginateRest } from '../shared/paginate'
 import { reconcileBySoftDelete } from '../shared/reconcile'
@@ -47,7 +48,7 @@ const buildCommitRecord = (
 
 export const syncCommits = (
   params: SyncCommitsParams
-): Effect.Effect<void, SyncError, Database | GitHubRest> =>
+): Effect.Effect<void, SyncError, Database | EtagStore | GitHubRest> =>
   Effect.gen(function* () {
     const database = yield* Database
 
@@ -77,7 +78,7 @@ export const syncCommits = (
       return
     }
 
-    const commitsData = result.value as ReadonlyArray<Commit>
+    const commitsData = result.value.items as ReadonlyArray<Commit>
     const now = new Date().toISOString()
 
     yield* database.use('syncCommits', (db) => {
@@ -91,4 +92,6 @@ export const syncCommits = (
         now
       })
     })
+
+    yield* result.value.commitEtag
   })

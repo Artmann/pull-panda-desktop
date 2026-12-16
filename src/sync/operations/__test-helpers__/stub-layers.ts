@@ -1,6 +1,7 @@
 import { Effect, Layer, Option, Ref } from 'effect'
 
 import { Database } from '../../services/database'
+import { EtagStore } from '../../services/etag-store'
 import { GitHubRest } from '../../services/github-rest'
 
 interface InsertRecord {
@@ -89,9 +90,22 @@ export const makeDatabaseLayerFactory =
         Effect.sync(() => fn(makeFakeDb(identity, selectRows, log)))
     })
 
-// Stub GitHubRest transport. `'none'` simulates a 304 (Option.none); otherwise
-// each inner array is served as one page, with empty pages after the last one.
+// EtagStore that remembers nothing, for tests that don't look at ETags.
+export const noopEtagStoreLayer = Layer.succeed(EtagStore, {
+  get: () => Effect.succeed(Option.none()),
+  remove: () => Effect.void,
+  set: () => Effect.void
+})
+
+// Stub GitHubRest transport (with a no-op EtagStore). `'none'` simulates a 304
+// (Option.none); otherwise each inner array is served as one page, with empty
+// pages after the last one.
 export const makeRestLayer = <Entry>(
+  pages: ReadonlyArray<ReadonlyArray<Entry>> | 'none',
+  callsRef: Ref.Ref<number>
+) => Layer.merge(noopEtagStoreLayer, makeGitHubRestLayer(pages, callsRef))
+
+const makeGitHubRestLayer = <Entry>(
   pages: ReadonlyArray<ReadonlyArray<Entry>> | 'none',
   callsRef: Ref.Ref<number>
 ) =>

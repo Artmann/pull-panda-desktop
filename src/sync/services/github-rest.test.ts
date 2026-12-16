@@ -1,5 +1,5 @@
 import { RequestError } from '@octokit/request-error'
-import { Effect, Either, Layer, Schema } from 'effect'
+import { Effect, Either, Layer, Option, Schema } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -266,5 +266,78 @@ describe('GitHubRest', () => {
     await Effect.runPromise(request)
 
     expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('GitHubRest ETags', () => {
+  const etagKey = { endpointType: 'commits', resourceId: 'PR_1' }
+
+  const makeDependencies = (savedEtags: string[]) =>
+    Layer.mergeAll(
+      Layer.succeed(EtagStore, {
+        get: () => Effect.succeed(Option.none()),
+        remove: () => Effect.void,
+        set: (_key, etag) =>
+          Effect.sync(() => {
+            savedEtags.push(etag)
+          })
+      }),
+      Layer.succeed(RateLimitTracker, {
+        shouldPause: () => Effect.succeed(false),
+        updateFromHeaders: () => Effect.void,
+        waitUntilReset: () => Effect.void
+      } as unknown as RateLimitTracker['Type']),
+      Layer.succeed(RequestBroker, {
+        recordCost: () => Effect.void,
+        withSlot: (_kind: unknown, effect: unknown) => effect
+      } as unknown as RequestBroker['Type']),
+      Layer.succeed(TokenProvider, { getToken: Effect.succeed('token') })
+    )
+
+  beforeEach(() => {
+    octokitRequest.mockReset()
+    octokitRequest.mockResolvedValue({
+      data: [],
+      headers: { etag: '"abc"', 'last-modified': 'yesterday' }
+    })
+  })
+
+  it('saves the response ETag when the caller does not take it', async () => {
+    const savedEtags: string[] = []
+
+    await Effect.runPromise(
+      Effect.flatMap(GitHubRest, (rest) =>
+        rest.request(route, {}, Schema.Unknown, { etagKey })
+      ).pipe(
+        Effect.provide(GitHubRestLive),
+        Effect.provide(makeDependencies(savedEtags))
+      )
+    )
+
+    expect(savedEtags).toEqual(['"abc"'])
+  })
+
+  it('hands the response ETag to onEtag instead of saving it', async () => {
+    const savedEtags: string[] = []
+    const reportedEtags: unknown[] = []
+
+    await Effect.runPromise(
+      Effect.flatMap(GitHubRest, (rest) =>
+        rest.request(route, {}, Schema.Unknown, {
+          etagKey,
+          onEtag: (etag) => {
+            reportedEtags.push(etag)
+          }
+        })
+      ).pipe(
+        Effect.provide(GitHubRestLive),
+        Effect.provide(makeDependencies(savedEtags))
+      )
+    )
+
+    expect(savedEtags).toEqual([])
+    expect(reportedEtags).toEqual([
+      { etag: '"abc"', lastModified: 'yesterday' }
+    ])
   })
 })

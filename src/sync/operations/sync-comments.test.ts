@@ -11,6 +11,7 @@ import { NotFoundError } from '../errors'
 import { Database } from '../services/database'
 import { GitHubRest } from '../services/github-rest'
 import { collectLiterals } from './__test-helpers__/sql-introspection'
+import { noopEtagStoreLayer } from './__test-helpers__/stub-layers'
 import { syncComments, type SyncCommentsParams } from './sync-comments'
 
 interface InsertRecord {
@@ -154,6 +155,12 @@ interface RestPlan {
 }
 
 const makeRestLayer = (plan: RestPlan, fetchedRoutes: Ref.Ref<string[]>) =>
+  Layer.merge(noopEtagStoreLayer, makeGitHubRestLayer(plan, fetchedRoutes))
+
+const makeGitHubRestLayer = (
+  plan: RestPlan,
+  fetchedRoutes: Ref.Ref<string[]>
+) =>
   Layer.succeed(GitHubRest, {
     request: <A>(
       route: string,
