@@ -113,6 +113,13 @@
       "when": 1797420943456,
       "tag": "0015_check_suite_id_unique_github_id",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797421176107,
+      "tag": "0016_comment_lookup_indexes",
+      "breakpoints": true
     }
   ]
 }
