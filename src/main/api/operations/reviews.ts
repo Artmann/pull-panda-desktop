@@ -1,8 +1,9 @@
-import { Octokit } from '@octokit/rest'
+import type { Octokit } from '@octokit/rest'
 import { Effect } from 'effect'
 
 import { syncPullRequestDetails } from '../../../sync/operations/sync-pull-request-details'
 import { Repository } from '../../services/repository'
+import { octokitFor } from '../../services/github-client'
 import { broadcastPullRequestResourceEvents } from '../../send-resource-events'
 import { octokitErrorOf } from '../octokit-error'
 
@@ -189,7 +190,7 @@ const resolveReviewContext = (input: {
       repo: input.repo
     })
 
-    const octokit = new Octokit({ auth: input.token })
+    const octokit = octokitFor(input.token)
 
     return { octokit, pullRequest }
   })
@@ -289,7 +290,7 @@ export const getOrSyncPendingReview = (input: GetPendingReviewInput) =>
 export const deletePendingReview = (input: DeleteReviewInput) =>
   Effect.gen(function* () {
     const repository = yield* Repository
-    const octokit = new Octokit({ auth: input.token })
+    const octokit = octokitFor(input.token)
 
     yield* Effect.tryPromise({
       try: () => deletePendingReviewIgnoringMissing(octokit, input),
@@ -344,7 +345,7 @@ const triggerDetailSync = (input: {
 export const submitReview = (input: SubmitReviewInput) =>
   Effect.gen(function* () {
     const repository = yield* Repository
-    const octokit = new Octokit({ auth: input.token })
+    const octokit = octokitFor(input.token)
 
     const hasComments = !!input.comments && input.comments.length > 0
 

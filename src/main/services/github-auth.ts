@@ -1,8 +1,8 @@
-import { Octokit } from '@octokit/rest'
 import { Context, Effect, Layer } from 'effect'
 
 import { DeviceFlowError, OctokitError } from '../api/errors'
 import { NetworkError } from '../../sync/errors'
+import { octokitFor } from './github-client'
 
 const gitHubClientId = 'Ov23liTdCH6GSo575kz2'
 const gitHubScopes = 'repo read:user'
@@ -188,7 +188,7 @@ export const GitHubAuthLive: Layer.Layer<GitHubAuth> = Layer.succeed(
     getAuthenticatedUser: (token) =>
       Effect.tryPromise({
         try: async () => {
-          const octokit = new Octokit({ auth: token })
+          const octokit = octokitFor(token)
           const { data } = await octokit.users.getAuthenticated()
 
           return {

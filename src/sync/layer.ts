@@ -7,6 +7,7 @@ import { CodeownersLive } from '../main/services/codeowners'
 import { GitLive } from '../main/services/git'
 import { GitHubApiLive } from '../main/services/github-api'
 import { GitHubAuthLive } from '../main/services/github-auth'
+import { GitHubClientLive } from '../main/services/github-client'
 import { MainWindowLive } from '../main/services/main-window'
 import { RepositoryLive } from '../main/services/repository'
 import { TaskManagerLive } from '../main/services/task-manager'
@@ -38,6 +39,8 @@ export const makeAppLayer = (getToken: () => string | null) => {
   )
 
   const recorder = SyncRecorderLive.pipe(Layer.provide(baseServices))
+
+  const responseObserver = GitHubClientLive.pipe(Layer.provide(baseServices))
 
   const supportServices = Layer.mergeAll(
     baseServices,
@@ -74,6 +77,7 @@ export const makeAppLayer = (getToken: () => string | null) => {
     supportServices,
     scheduler,
     repository,
+    responseObserver,
     apiServices,
     telemetry
   )

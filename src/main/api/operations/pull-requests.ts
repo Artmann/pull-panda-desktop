@@ -1,7 +1,6 @@
 import { Effect, Option } from 'effect'
 import { eq } from 'drizzle-orm'
-import { graphql } from '@octokit/graphql'
-import { Octokit, type RestEndpointMethodTypes } from '@octokit/rest'
+import type { Octokit, RestEndpointMethodTypes } from '@octokit/rest'
 
 import { pullRequests, type NewPullRequest } from '../../../database/schema'
 import { getPullRequest, getPullRequestDetails } from '../../bootstrap'
@@ -21,6 +20,7 @@ import {
   type PullRequestWriteField
 } from '../../../sync/shared/local-writes'
 import { Repository } from '../../services/repository'
+import { graphqlFor, octokitFor } from '../../services/github-client'
 import type {
   MergeAutomation,
   MergeMethod,
@@ -269,7 +269,7 @@ async function sendPullRequestUpdate(
   const restFields = restFieldsOf(input)
 
   if (Object.keys(restFields).length > 0) {
-    const octokit = new Octokit({ auth: input.token })
+    const octokit = octokitFor(input.token)
 
     await octokit.rest.pulls.update({
       owner: input.owner,
@@ -283,9 +283,7 @@ async function sendPullRequestUpdate(
     return
   }
 
-  const client = graphql.defaults({
-    headers: { authorization: `token ${input.token}` }
-  })
+  const client = graphqlFor(input.token)
 
   await client(
     input.isDraft ? convertToDraftMutation : markReadyForReviewMutation,
@@ -530,10 +528,7 @@ const areRequiredChecksPassing = (
   )
 }
 
-const graphQLClient = (token: string) =>
-  graphql.defaults({
-    headers: { authorization: `token ${token}` }
-  })
+const graphQLClient = (token: string) => graphqlFor(token)
 
 const toMergeMethod = (
   method: GraphQLMergeMethod | null | undefined
@@ -628,7 +623,7 @@ async function fetchRepoSettings(
     return cached
   }
 
-  const octokit = new Octokit({ auth: token })
+  const octokit = octokitFor(token)
   const { data } = await octokit.rest.repos.get({ owner, repo })
 
   const settings: RepoSettings = {
@@ -820,7 +815,7 @@ async function fetchBranchProtection(
     return cached
   }
 
-  const octokit = new Octokit({ auth: token })
+  const octokit = octokitFor(token)
   const protection = await requestBranchProtection(octokit, owner, repo, branch)
 
   branchProtectionCache.set(cacheKey, protection, cacheTtl)
@@ -1232,7 +1227,7 @@ const deleteMergedBranch = (octokit: Octokit, input: MergePullRequestInput) =>
 
 const sendMerge = (input: MergePullRequestInput) =>
   Effect.gen(function* () {
-    const octokit = new Octokit({ auth: input.token })
+    const octokit = octokitFor(input.token)
 
     yield* Effect.tryPromise({
       try: () =>
@@ -1292,7 +1287,7 @@ export interface UpdateBranchInput {
 
 export const updatePullRequestBranch = (input: UpdateBranchInput) =>
   Effect.gen(function* () {
-    const octokit = new Octokit({ auth: input.token })
+    const octokit = octokitFor(input.token)
 
     yield* Effect.tryPromise({
       try: () =>
@@ -1404,9 +1399,7 @@ async function fetchRequestedReviewers(
   token: string,
   pullRequestNodeId: string
 ): Promise<RequestedReviewer[]> {
-  const client = graphql.defaults({
-    headers: { authorization: `token ${token}` }
-  })
+  const client = graphqlFor(token)
 
   const response = await client<ReviewRequestsResponse>(
     `query GetReviewRequests($id: ID!) {
@@ -1450,9 +1443,7 @@ async function requestBotReviewers(
   pullRequestNodeId: string,
   botIds: string[]
 ): Promise<RequestedReviewer[]> {
-  const client = graphql.defaults({
-    headers: { authorization: `token ${token}` }
-  })
+  const client = graphqlFor(token)
 
   const response = await client<RequestReviewsMutationResponse>(
     `mutation RequestBotReviewers($pullRequestId: ID!, $botIds: [ID!]) {
@@ -1494,9 +1485,7 @@ async function removeBotReviewers(
     .map((reviewer) => knownBotIds[reviewer.login])
     .filter((id): id is string => Boolean(id))
 
-  const client = graphql.defaults({
-    headers: { authorization: `token ${token}` }
-  })
+  const client = graphqlFor(token)
 
   const response = await client<RequestReviewsMutationResponse>(
     `mutation ReplaceReviewers(
@@ -1562,7 +1551,7 @@ const applyReviewerMutation = (
     }
 
     const { botIds, userLogins } = partitionLogins([...logins])
-    const octokit = new Octokit({ auth: input.token })
+    const octokit = octokitFor(input.token)
 
     if (userLogins.length > 0) {
       yield* Effect.tryPromise({

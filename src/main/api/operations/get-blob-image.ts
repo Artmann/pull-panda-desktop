@@ -1,6 +1,5 @@
-import { Octokit } from '@octokit/rest'
-
 import { imageMediaType } from '../../../lib/images'
+import { octokitFor } from '../../services/github-client'
 
 export interface BlobImage {
   readonly bytes: Uint8Array
@@ -28,7 +27,7 @@ export async function getBlobImage(
     return null
   }
 
-  const octokit = new Octokit({ auth: input.token })
+  const octokit = octokitFor(input.token)
 
   const response = await octokit.rest.git.getBlob({
     file_sha: input.sha,
