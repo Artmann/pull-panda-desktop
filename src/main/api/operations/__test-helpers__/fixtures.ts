@@ -18,6 +18,7 @@ export const createPullRequestFixture = (
   createdAt: '2026-01-01T00:00:00Z',
   detailsFingerprint: null,
   detailsSyncedAt: null,
+  detailsUpdatedAt: null,
   fingerprint: null,
   headRefName: 'feature',
   baseRefName: null,

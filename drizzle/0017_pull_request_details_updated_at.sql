@@ -1,0 +1,1 @@
+ALTER TABLE `pull_requests` ADD `details_updated_at` text;

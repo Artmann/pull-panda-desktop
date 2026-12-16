@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { needsSync, syncPriority } from './needs-sync'
+import { needsSync, type SyncCandidate, syncPriority } from './needs-sync'
 
 const now = new Date('2026-06-11T12:00:00Z').getTime()
 
@@ -11,16 +11,18 @@ const dayMs = 24 * hourMs
 interface CandidateOverrides {
   detailsFingerprint?: string | null
   detailsSyncedAt?: string | null
+  detailsUpdatedAt?: string | null
   fingerprint?: string | null
   id?: string
   state?: string
   updatedAt?: string
 }
 
-function candidate(overrides: CandidateOverrides = {}) {
+function candidate(overrides: CandidateOverrides = {}): SyncCandidate {
   return {
     detailsFingerprint: 'abc|SUCCESS|none',
     detailsSyncedAt: new Date(now - 30 * 1000).toISOString(),
+    detailsUpdatedAt: null,
     fingerprint: 'abc|SUCCESS|none',
     id: 'pr-1',
     state: 'OPEN',
@@ -57,6 +59,29 @@ describe('needsSync', () => {
     })
 
     expect(needsSync(pullRequest, noActiveIds, now)).toEqual(true)
+  })
+
+  it('syncs pull requests that GitHub updated while the details synced', () => {
+    // The sync finished after the update landed, so the old local-time
+    // comparison would miss it, but `updatedAt` moved since the sync started.
+    const pullRequest = candidate({
+      detailsSyncedAt: new Date(now - 4 * minuteMs).toISOString(),
+      detailsUpdatedAt: new Date(now - 2 * hourMs).toISOString(),
+      updatedAt: new Date(now - 5 * minuteMs).toISOString()
+    })
+
+    expect(needsSync(pullRequest, noActiveIds, now)).toEqual(true)
+  })
+
+  it('skips pull requests whose updatedAt matches the last details sync', () => {
+    const updatedAt = new Date(now - 5 * minuteMs).toISOString()
+    const pullRequest = candidate({
+      detailsSyncedAt: new Date(now - 4 * minuteMs).toISOString(),
+      detailsUpdatedAt: updatedAt,
+      updatedAt
+    })
+
+    expect(needsSync(pullRequest, noActiveIds, now)).toEqual(false)
   })
 
   it('syncs pull requests whose fingerprint changed since the last sync', () => {
