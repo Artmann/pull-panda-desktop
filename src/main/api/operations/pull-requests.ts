@@ -17,7 +17,8 @@ import { EtagStore } from '../../../sync/services/etag-store'
 import { NotFoundError } from '../../../sync/errors'
 import {
   localWriteKeys,
-  trackLocalWrite
+  trackLocalWrite,
+  type PullRequestWriteField
 } from '../../../sync/shared/local-writes'
 import { Repository } from '../../services/repository'
 import type {
@@ -307,6 +308,16 @@ function storedStateOf(
   return currentState
 }
 
+// The fields the input changes, so a sync that fetched the pull request
+// before the update lands does not write their old values back.
+function writtenFieldsOf(
+  input: UpdatePullRequestInput
+): PullRequestWriteField[] {
+  return (['body', 'isDraft', 'state', 'title'] as const).filter(
+    (field) => input[field] !== undefined
+  )
+}
+
 // The columns to write locally after a successful update. Only fields the
 // input sets are included.
 export function storedPullRequestChanges(
@@ -340,9 +351,11 @@ export const updatePullRequest = (input: UpdatePullRequestInput) =>
     )
 
     // Tracked so a sync that fetched the pull request before this lands does
-    // not write the old title or body back over it.
+    // not write the old values back over it.
     return yield* trackLocalWrite(
-      localWriteKeys.pullRequest(input.pullRequestId),
+      writtenFieldsOf(input).map((field) =>
+        localWriteKeys.pullRequest(input.pullRequestId, field)
+      ),
       Effect.gen(function* () {
         yield* Effect.tryPromise({
           try: () => sendPullRequestUpdate(input),
@@ -1217,12 +1230,8 @@ const deleteMergedBranch = (octokit: Octokit, input: MergePullRequestInput) =>
     Effect.withSpan('mergePullRequest.deleteBranch')
   )
 
-export const mergePullRequest = (input: MergePullRequestInput) =>
+const sendMerge = (input: MergePullRequestInput) =>
   Effect.gen(function* () {
-    const repository = yield* Repository
-
-    yield* repository.requirePullRequestById(input.pullRequestId)
-
     const octokit = new Octokit({ auth: input.token })
 
     yield* Effect.tryPromise({
@@ -1256,6 +1265,20 @@ export const mergePullRequest = (input: MergePullRequestInput) =>
         state: 'MERGED',
         updatedAt: now
       }
+    )
+  })
+
+export const mergePullRequest = (input: MergePullRequestInput) =>
+  Effect.gen(function* () {
+    const repository = yield* Repository
+
+    yield* repository.requirePullRequestById(input.pullRequestId)
+
+    // Tracked so a sync that fetched the pull request before the merge does
+    // not store it as open again.
+    return yield* trackLocalWrite(
+      [localWriteKeys.pullRequest(input.pullRequestId, 'state')],
+      sendMerge(input)
     )
   })
 
@@ -1603,14 +1626,31 @@ const applyReviewerMutation = (
     return updated
   })
 
+// Tracked so a sync that fetched the reviewers before the change does not
+// write the old list back.
+const trackReviewerWrite = <A, E, R>(
+  input: ReviewerMutationInput,
+  effect: Effect.Effect<A, E, R>
+) =>
+  trackLocalWrite(
+    [localWriteKeys.pullRequest(input.pullRequestId, 'requestedReviewers')],
+    effect
+  )
+
 export const addReviewers = (input: ReviewerMutationInput) =>
-  applyReviewerMutation(input, 'add', (octokit, params) =>
-    octokit.rest.pulls.requestReviewers(params)
+  trackReviewerWrite(
+    input,
+    applyReviewerMutation(input, 'add', (octokit, params) =>
+      octokit.rest.pulls.requestReviewers(params)
+    )
   )
 
 export const removeReviewers = (input: ReviewerMutationInput) =>
-  applyReviewerMutation(input, 'remove', (octokit, params) =>
-    octokit.rest.pulls.removeRequestedReviewers(params)
+  trackReviewerWrite(
+    input,
+    applyReviewerMutation(input, 'remove', (octokit, params) =>
+      octokit.rest.pulls.removeRequestedReviewers(params)
+    )
   )
 
 export const syncPullRequestNow = (pullRequestId: string) =>

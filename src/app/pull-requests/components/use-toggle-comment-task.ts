@@ -1,5 +1,6 @@
 import type { ToggleTaskHandler } from '@/app/components/MarkdownInput'
 import { updateComment } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runSerialMutation } from '@/app/lib/mutations/run-serial-mutation'
 import { useAuth } from '@/app/lib/store/authContext'
 import { toggleTaskListItem } from '@/app/lib/task-list'
@@ -43,6 +44,7 @@ export function useToggleCommentTask(
       key: pendingEditKeys.commentBody(comment.id),
       optimistic: () =>
         dispatch(commentsActions.updateComment({ ...comment, body: nextBody })),
+      pendingFields: [pendingFields.comment(comment.id, 'body')],
       request: () => updateComment({ body: nextBody, commentId: comment.id }),
       rollback: () => dispatch(commentsActions.updateComment(comment))
     })

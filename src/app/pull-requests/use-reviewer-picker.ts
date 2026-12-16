@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, type RefObject } from 'react'
 
 import { removeReviewers, requestReviewers } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
 import { pullRequestsActions } from '@/app/store/pull-requests-slice'
@@ -149,6 +150,9 @@ export function useToggleReviewer(
             )
           }
         },
+        pendingFields: [
+          pendingFields.pullRequest(pullRequest.id, 'requestedReviewers')
+        ],
         request: () =>
           action({ logins: [candidate.login], pullRequestId: pullRequest.id }),
         commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),

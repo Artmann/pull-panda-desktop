@@ -22,6 +22,7 @@ import {
 import { Textarea } from '@/app/components/ui/textarea'
 import { updatePullRequest } from '@/app/lib/api'
 import { copyToClipboard } from '@/app/lib/clipboard'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runSerialMutation } from '@/app/lib/mutations/run-serial-mutation'
 import { toggleTaskListItem } from '@/app/lib/task-list'
 import { draftsActions, getDraftKeyForComment } from '@/app/store/drafts-slice'
@@ -97,6 +98,7 @@ export function PullRequestDescription({
         dispatch(
           pullRequestsActions.upsertItem({ ...pullRequest, body: nextBody })
         ),
+      pendingFields: [pendingFields.pullRequest(pullRequest.id, 'body')],
       request: () =>
         updatePullRequest({
           body: nextBody,

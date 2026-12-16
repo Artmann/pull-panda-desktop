@@ -13,6 +13,7 @@ import {
 } from '../schemas/github-graphql'
 import { Database } from '../services/database'
 import { GitHubGraphQL } from '../services/github-graphql'
+import { keepLocallyWrittenResolution } from '../shared/local-writes'
 import { reconcileBySoftDelete } from '../shared/reconcile'
 import { generateId } from '../shared/utils'
 
@@ -65,6 +66,7 @@ export const syncReviewThreads = (
     const database = yield* Database
 
     const allThreads: ReviewThreadNode[] = []
+    const fetchedAt = Date.now()
     let cursor: string | null = null
     let hasNextPage = true
 
@@ -113,15 +115,20 @@ export const syncReviewThreads = (
         items: allThreads,
         keyOfItem: (threadNode) => threadNode.id,
         keyOfRow: (row) => row.gitHubId,
-        build: (threadNode, existingId): NewReviewThread => ({
-          id: existingId ?? generateId(),
-          gitHubId: threadNode.id,
-          pullRequestId: params.pullRequestId,
-          isResolved: threadNode.isResolved,
-          resolvedByLogin: threadNode.resolvedBy?.login ?? null,
-          syncedAt: now,
-          deletedAt: null
-        }),
+        build: (threadNode, existingId, existingRow): NewReviewThread =>
+          keepLocallyWrittenResolution(
+            {
+              id: existingId ?? generateId(),
+              gitHubId: threadNode.id,
+              pullRequestId: params.pullRequestId,
+              isResolved: threadNode.isResolved,
+              resolvedByLogin: threadNode.resolvedBy?.login ?? null,
+              syncedAt: now,
+              deletedAt: null
+            },
+            existingRow,
+            fetchedAt
+          ),
         now
       })
 

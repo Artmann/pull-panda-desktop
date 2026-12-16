@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { toast } from 'sonner'
 
 import { updatePullRequest } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
+import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import { useAppDispatch } from '@/app/store/hooks'
 import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import type { PullRequest } from '@/types/pull-request'
@@ -60,26 +61,31 @@ export function useInlineEditField({
     setIsEditing(false)
 
     const originalPullRequest = pullRequest
+    const changedFields = Object.keys(decision.payload) as Array<
+      keyof SaveDecision['payload']
+    >
 
-    dispatch(pullRequestsActions.upsertItem(decision.optimisticPullRequest))
-
-    updatePullRequest({
-      ...decision.payload,
-      owner: pullRequest.repositoryOwner,
-      pullNumber: pullRequest.number,
-      pullRequestId: pullRequest.id,
-      repo: pullRequest.repositoryName
+    runOptimisticMutation({
+      optimistic: () =>
+        dispatch(
+          pullRequestsActions.upsertItem(decision.optimisticPullRequest)
+        ),
+      pendingFields: changedFields.map((field) =>
+        pendingFields.pullRequest(pullRequest.id, field)
+      ),
+      request: () =>
+        updatePullRequest({
+          ...decision.payload,
+          owner: pullRequest.repositoryOwner,
+          pullNumber: pullRequest.number,
+          pullRequestId: pullRequest.id,
+          repo: pullRequest.repositoryName
+        }),
+      commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),
+      rollback: () =>
+        dispatch(pullRequestsActions.upsertItem(originalPullRequest)),
+      errorMessage
     })
-      .then((updated) => {
-        dispatch(pullRequestsActions.upsertItem(updated))
-      })
-      .catch((error: unknown) => {
-        dispatch(pullRequestsActions.upsertItem(originalPullRequest))
-
-        const message = error instanceof Error ? error.message : errorMessage
-
-        toast.error(message)
-      })
   }
 
   return {

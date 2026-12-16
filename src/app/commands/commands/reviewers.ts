@@ -1,7 +1,8 @@
 import { UserPlus } from 'lucide-react'
-import { toast } from 'sonner'
 
 import { requestReviewers } from '@/app/lib/api'
+import { pendingFields } from '@/app/lib/mutations/pending-fields'
+import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import {
   buildReviewerCandidates,
   type ReviewerCandidate,
@@ -100,43 +101,44 @@ commandRegistry.register<ReviewerCandidate>({
     const previous = pullRequest.requestedReviewers
     const repoFullName = `${pullRequest.repositoryOwner}/${pullRequest.repositoryName}`
 
-    store.dispatch(
-      pullRequestsActions.upsertItem({
-        ...pullRequest,
-        requestedReviewers: [
-          ...previous,
-          { avatarUrl: candidate.avatarUrl, login: candidate.login }
-        ]
-      })
-    )
+    runOptimisticMutation({
+      optimistic: () => {
+        store.dispatch(
+          pullRequestsActions.upsertItem({
+            ...pullRequest,
+            requestedReviewers: [
+              ...previous,
+              { avatarUrl: candidate.avatarUrl, login: candidate.login }
+            ]
+          })
+        )
 
-    store.dispatch(
-      recentReviewersActions.recordUsage({
-        avatarUrl: candidate.avatarUrl,
-        login: candidate.login,
-        repoFullName
-      })
-    )
-
-    requestReviewers({
-      logins: [candidate.login],
-      pullRequestId: pullRequest.id
-    })
-      .then((updated) => {
-        store.dispatch(pullRequestsActions.upsertItem(updated))
-      })
-      .catch((error: unknown) => {
+        store.dispatch(
+          recentReviewersActions.recordUsage({
+            avatarUrl: candidate.avatarUrl,
+            login: candidate.login,
+            repoFullName
+          })
+        )
+      },
+      pendingFields: [
+        pendingFields.pullRequest(pullRequest.id, 'requestedReviewers')
+      ],
+      request: () =>
+        requestReviewers({
+          logins: [candidate.login],
+          pullRequestId: pullRequest.id
+        }),
+      commit: (updated) =>
+        store.dispatch(pullRequestsActions.upsertItem(updated)),
+      rollback: () =>
         store.dispatch(
           pullRequestsActions.upsertItem({
             ...pullRequest,
             requestedReviewers: previous
           })
-        )
-
-        const message =
-          error instanceof Error ? error.message : 'Failed to assign reviewer'
-
-        toast.error(message)
-      })
+        ),
+      errorMessage: 'Failed to assign reviewer'
+    })
   }
 })

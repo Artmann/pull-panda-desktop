@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 
+import { pendingFieldsOf } from './pending-fields'
 import { runOptimisticMutation } from './run-optimistic-mutation'
 
 vi.mock('sonner', () => ({
@@ -126,5 +127,41 @@ describe('runOptimisticMutation', () => {
     await flush()
 
     expect(settledOnFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the changed fields pending until the request settles', async () => {
+    let resolveRequest: () => void = () => undefined
+
+    runOptimisticMutation({
+      optimistic: vi.fn(),
+      pendingFields: [{ entity: 'pullRequest:pr-1', field: 'state' }],
+      request: () =>
+        new Promise<void>((resolve) => {
+          resolveRequest = resolve
+        }),
+      rollback: vi.fn(),
+      errorMessage: 'failed'
+    })
+
+    expect(pendingFieldsOf('pullRequest:pr-1')).toEqual(['state'])
+
+    resolveRequest()
+    await flush()
+
+    expect(pendingFieldsOf('pullRequest:pr-1')).toEqual([])
+  })
+
+  it('releases the pending fields when the request fails', async () => {
+    runOptimisticMutation({
+      optimistic: vi.fn(),
+      pendingFields: [{ entity: 'pullRequest:pr-2', field: 'state' }],
+      request: () => Promise.reject(new Error('boom')),
+      rollback: vi.fn(),
+      errorMessage: 'failed'
+    })
+
+    await flush()
+
+    expect(pendingFieldsOf('pullRequest:pr-2')).toEqual([])
   })
 })

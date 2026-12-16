@@ -1,5 +1,7 @@
 import { toast } from 'sonner'
 
+import { registerPendingFields, type PendingField } from './pending-fields'
+
 interface SerialMutation<Response> {
   // Mutations that share a key overwrite the same resource, so they are sent
   // one at a time. Use the resource, like `comment-body:<id>`.
@@ -11,6 +13,9 @@ interface SerialMutation<Response> {
   // Reconcile the store with the server response. Only the last response of a
   // burst is committed; an earlier one would undo the newer optimistic state.
   commit: (response: Response) => void
+  // The fields the mutation changes. They stay pending until the whole burst
+  // settles, so sync events keep their local value meanwhile.
+  pendingFields?: ReadonlyArray<PendingField>
   // Revert the optimistic update. Only the first mutation of a burst is rolled
   // back to, since it holds the state from before any of them.
   rollback: () => void
@@ -25,19 +30,12 @@ interface Queue {
   // The newest mutation waiting for the one in flight. Anything older that was
   // waiting is dropped, because this one carries the latest state.
   next: SerialMutation<unknown> | null
+  // Releases the pending fields of every mutation in the burst.
+  releases: Array<() => void>
   rollback: () => void
 }
 
 const queues = new Map<string, Queue>()
-
-/**
- * Whether mutations on `key` are still being sent. Until they settle, the
- * store holds a newer state than the database, so updates pushed from the
- * main process must not replace it.
- */
-export function isSerialMutationPending(key: string): boolean {
-  return queues.has(key)
-}
 
 /**
  * Like `runOptimisticMutation`, but for changes that replace a whole resource
@@ -50,12 +48,15 @@ export function isSerialMutationPending(key: string): boolean {
 export function runSerialMutation<Response>(
   mutation: SerialMutation<Response>
 ): void {
+  const release = registerPendingFields(mutation.pendingFields ?? [])
+
   mutation.optimistic()
 
   const queue = queues.get(mutation.key)
 
   if (queue) {
     queue.next = mutation as SerialMutation<unknown>
+    queue.releases.push(release)
 
     return
   }
@@ -63,6 +64,7 @@ export function runSerialMutation<Response>(
   queues.set(mutation.key, {
     confirm: null,
     next: null,
+    releases: [release],
     rollback: mutation.rollback
   })
 
@@ -85,12 +87,14 @@ function send(mutation: SerialMutation<unknown>): void {
       }
 
       queues.delete(mutation.key)
+      releaseAll(queue)
       mutation.commit(response)
     })
     .catch((error: unknown) => {
       const queue = queues.get(mutation.key)
 
       queues.delete(mutation.key)
+      releaseAll(queue)
 
       if (queue?.confirm) {
         queue.confirm()
@@ -103,4 +107,12 @@ function send(mutation: SerialMutation<unknown>): void {
 
       toast.error(message)
     })
+}
+
+// Releasing and committing run in the same tick, so no sync event can land
+// between the two and the order does not matter.
+function releaseAll(queue: Queue | undefined): void {
+  for (const release of queue?.releases ?? []) {
+    release()
+  }
 }
