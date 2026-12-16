@@ -9,6 +9,7 @@ import type {
   ReviewThread
 } from './pull-request-details'
 import type { PendingReview } from '../main/bootstrap'
+import type { SyncStatus } from './sync-status'
 
 export type ResourceUpdatedEvent =
   | { data: Check[]; pullRequestId: string; type: 'checks' }
@@ -25,3 +26,4 @@ export type ResourceUpdatedEvent =
   | { data: CommentReaction[]; pullRequestId: string; type: 'reactions' }
   | { data: Review[]; pullRequestId: string; type: 'reviews' }
   | { data: ReviewThread[]; pullRequestId: string; type: 'review-threads' }
+  | { data: SyncStatus; type: 'sync-status' }

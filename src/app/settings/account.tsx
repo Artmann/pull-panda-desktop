@@ -3,7 +3,7 @@ import { type ReactElement } from 'react'
 import { Button } from '@/app/components/ui/button'
 import { UserAvatar } from '@/app/components/UserAvatar'
 import { useAuth } from '@/app/lib/store/authContext'
-import { signedOut } from '@/app/store'
+import { signedOut } from '@/app/store/signed-out'
 import { useAppDispatch } from '@/app/store/hooks'
 
 import { SettingsSection } from './section'

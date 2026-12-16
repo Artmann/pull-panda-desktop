@@ -9,6 +9,7 @@ import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import { reactionsActions } from '@/app/store/reactions-slice'
 import { reviewsActions } from '@/app/store/reviews-slice'
 import { reviewThreadsActions } from '@/app/store/review-threads-slice'
+import { syncStatusActions } from '@/app/store/sync-status-slice'
 import type { ResourceUpdatedEvent } from '@/types/ipc-events'
 
 // Maps a resource update event from the main process to the Redux action
@@ -76,5 +77,8 @@ export function resourceEventToAction(
         pullRequestId: event.pullRequestId,
         items: event.data
       })
+
+    case 'sync-status':
+      return syncStatusActions.setStatus(event.data)
   }
 }

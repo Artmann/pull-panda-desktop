@@ -49,6 +49,7 @@ import { installNavigationGuards } from './main/navigation-guard'
 import { installProcessErrorHandlers, runStartup } from './main/process-errors'
 import { isSessionExpired, onSessionExpired } from './main/session-expiry'
 import {
+  broadcastResourceUpdated,
   getCachedUserLogin,
   sendPullRequestResourceEvents,
   setCachedUserLogin
@@ -62,6 +63,10 @@ import {
   startProductAnalytics,
   trackProductEvent
 } from './main/product-analytics'
+import {
+  createSyncStatusReporter,
+  describeSyncFailure
+} from './main/sync-status'
 import { setManualSyncHandler } from './main/sync-requests'
 import {
   endSyncSession,
@@ -97,6 +102,7 @@ import {
 } from './sync/runtime'
 import { BackgroundSyncer } from './sync/services/background-syncer'
 import { RateLimitTracker } from './sync/services/rate-limit-tracker'
+import { RequestBroker } from './sync/services/request-broker'
 import type { RequestKind } from './sync/errors'
 import type { SyncResult } from './sync/schemas/domain'
 import { initializeTelemetry, shutdownTelemetry } from './telemetry/lifecycle'
@@ -676,6 +682,7 @@ async function startBackgroundSync(
   runtime: ReturnType<typeof initializeAppRuntime>
 ): Promise<void> {
   onSessionExpired(pauseSyncForExpiredSession)
+  watchRequestPause(runtime)
 
   setManualSyncHandler(() => {
     showNextListSyncTask = true
@@ -712,7 +719,26 @@ async function startSyncing(
     )
   )
 
+  reportSyncStatus({ type: 'signedIn' })
   listSyncScheduler.start()
+}
+
+// How often the footer checks whether GitHub traffic is paused for a rate
+// limit. The pause is set deep inside the request broker, so it is polled
+// rather than pushed.
+const requestPauseCheckIntervalMs = 5000
+
+function watchRequestPause(
+  runtime: ReturnType<typeof initializeAppRuntime>
+): void {
+  setInterval(() => {
+    runtime
+      .runPromise(Effect.flatMap(RequestBroker, (broker) => broker.pausedUntil))
+      .then((until) => reportSyncStatus({ type: 'pauseChanged', until }))
+      .catch((error) => {
+        console.error('Failed to read the request pause:', error)
+      })
+  }, requestPauseCheckIntervalMs).unref()
 }
 
 // Stops the background syncer. Stopping one that isn't running is fine.
@@ -733,6 +759,7 @@ async function stopSyncing(
 ): Promise<void> {
   listSyncScheduler.stop()
   endSyncSession()
+  reportSyncStatus({ type: 'signedOut' })
 
   await stopBackgroundSyncer(runtime)
   await runtime.runPromise(
@@ -748,6 +775,7 @@ function pauseSyncForExpiredSession(): void {
 
   listSyncScheduler.stop()
   setCachedUserLogin(undefined)
+  reportSyncStatus({ type: 'signedOut' })
 
   const runtime = tryGetAppRuntime()
 
@@ -937,20 +965,43 @@ async function runPullRequestSync(): Promise<void> {
   }
 
   const task = startListSyncTask()
+  const signal = syncSessionSignal()
+
+  reportSyncStatus({ type: 'started' })
 
   try {
     const result = await getAppRuntime().runPromise(syncPullRequests, {
-      signal: syncSessionSignal()
+      signal
     })
 
     task.complete()
+    reportSyncStatus({ at: Date.now(), type: 'succeeded' })
 
     await handleListSyncResult(result)
   } catch (error) {
     task.fail(errorMessageOf(error))
+    reportListSyncFailure(error, signal)
 
     console.error('Failed to sync pull requests:', error)
   }
+}
+
+// Sends sync status changes to the footer.
+const reportSyncStatus = createSyncStatusReporter((status) => {
+  broadcastResourceUpdated({ data: status, type: 'sync-status' })
+})
+
+// A run interrupted by signing out isn't a failure worth showing.
+function reportListSyncFailure(error: unknown, signal: AbortSignal): void {
+  if (signal.aborted) {
+    return
+  }
+
+  reportSyncStatus({
+    at: Date.now(),
+    type: 'failed',
+    ...describeSyncFailure(error)
+  })
 }
 
 const listSyncScheduler = new ListSyncScheduler({

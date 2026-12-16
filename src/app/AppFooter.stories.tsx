@@ -12,7 +12,9 @@ import mergeOptionsReducer from '@/app/store/merge-options-slice'
 import pendingReviewCommentsReducer from '@/app/store/pending-review-comments-slice'
 import pendingReviewsReducer from '@/app/store/pending-reviews-slice'
 import pullRequestsReducer from '@/app/store/pull-requests-slice'
+import syncStatusReducer from '@/app/store/sync-status-slice'
 import tasksReducer from '@/app/store/tasks-slice'
+import type { SyncStatus } from '@/types/sync-status'
 import type { Task } from '@/types/task'
 
 import { createMockPullRequest } from './pull-requests/__test-helpers__/pull-request-fixtures'
@@ -78,7 +80,9 @@ const runningTask: Task = {
   type: 'syncPullRequests'
 }
 
-function buildStore(tasks: Task[]) {
+const synchronized: SyncStatus = { kind: 'idle', lastSyncedAt: null }
+
+function buildStore(tasks: Task[], syncStatus: SyncStatus) {
   return configureStore({
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware({
@@ -97,6 +101,7 @@ function buildStore(tasks: Task[]) {
       pendingReviewComments: {},
       pendingReviews: {},
       pullRequests: { initialized: true, items: [mockPullRequest] },
+      syncStatus,
       tasks: { items: tasks }
     },
     reducer: {
@@ -107,14 +112,19 @@ function buildStore(tasks: Task[]) {
       pendingReviewComments: pendingReviewCommentsReducer,
       pendingReviews: pendingReviewsReducer,
       pullRequests: pullRequestsReducer,
+      syncStatus: syncStatusReducer,
       tasks: tasksReducer
     }
   })
 }
 
-function renderFooter(route: string, tasks: Task[] = []): ReactElement {
+function renderFooter(
+  route: string,
+  tasks: Task[] = [],
+  syncStatus: SyncStatus = synchronized
+): ReactElement {
   return (
-    <Provider store={buildStore(tasks)}>
+    <Provider store={buildStore(tasks, syncStatus)}>
       <MemoryRouter initialEntries={[route]}>
         <AuthProvider>
           <TasksProvider>
@@ -155,4 +165,25 @@ export const OnAPullRequest: Story = {
 
 export const Syncing: Story = {
   render: () => renderFooter('/pull-requests/pr-1', [runningTask])
+}
+
+// Shown after repeated failures, or straight away for errors retrying won't
+// fix. Retry starts a manual sync.
+export const SyncFailing: Story = {
+  render: () =>
+    renderFooter('/', [], {
+      kind: 'error',
+      message: "Can't reach GitHub. Check your internet connection.",
+      since: Date.UTC(2026, 0, 1, 9, 30)
+    })
+}
+
+// All GitHub traffic is paused until the rate limit resets.
+export const PausedForRateLimit: Story = {
+  render: () =>
+    renderFooter('/', [], {
+      kind: 'backoff',
+      reason: 'rate-limit',
+      until: Date.UTC(2026, 0, 1, 10, 15)
+    })
 }
