@@ -65,6 +65,8 @@ export class BackgroundSyncer extends Context.Tag('sync/BackgroundSyncer')<
   {
     readonly start: Effect.Effect<void, SyncerAlreadyRunningError>
     readonly stop: Effect.Effect<void, SyncerNotStartedError>
+    // Forgets the active and focused pull requests, e.g. after sign-out.
+    readonly reset: Effect.Effect<void>
     readonly markPullRequestActive: (
       pullRequestId: string
     ) => Effect.Effect<void>
@@ -416,6 +418,14 @@ export const BackgroundSyncerLive: Layer.Layer<
         yield* interruptAllInFlightDetails
         yield* Ref.set(fiberRef, null)
         yield* Effect.logInfo('[BackgroundSyncer] Stopped')
+      }),
+
+      reset: Effect.gen(function* () {
+        yield* Ref.update(stateRef, (current) => ({
+          ...initialState,
+          isWindowFocused: current.isWindowFocused
+        }))
+        yield* updateActiveIdsSnapshot
       }),
 
       markPullRequestActive: (pullRequestId) =>

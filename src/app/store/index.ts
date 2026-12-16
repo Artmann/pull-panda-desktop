@@ -1,4 +1,9 @@
-import { configureStore } from '@reduxjs/toolkit'
+import {
+  combineReducers,
+  configureStore,
+  createAction,
+  type UnknownAction
+} from '@reduxjs/toolkit'
 
 import checksReducer, { ChecksState } from './checks-slice'
 import commentsReducer, { CommentsState } from './comments-slice'
@@ -60,6 +65,51 @@ export interface PreloadedState {
   tasks?: TasksState
 }
 
+/**
+ * Dispatched after the user signs out. Everything that came from GitHub is
+ * dropped so the next account doesn't see it. Connected repositories (local
+ * folders), drafts and pending review comments are the user's own unsent work
+ * and survive sign-out.
+ */
+export const signedOut = createAction('auth/signedOut')
+
+const appReducer = combineReducers({
+  checks: checksReducer,
+  comments: commentsReducer,
+  commits: commitsReducer,
+  connectedRepos: connectedReposReducer,
+  drafts: draftsReducer,
+  mergeDrawer: mergeDrawerReducer,
+  mergeOptions: mergeOptionsReducer,
+  modifiedFiles: modifiedFilesReducer,
+  pendingReviewComments: pendingReviewCommentsReducer,
+  pendingReviews: pendingReviewsReducer,
+  pullRequests: pullRequestsReducer,
+  reactions: reactionsReducer,
+  recentReviewers: recentReviewersReducer,
+  reviewerSuggestions: reviewerSuggestionsReducer,
+  reviews: reviewsReducer,
+  reviewThreads: reviewThreadsReducer,
+  tasks: tasksReducer
+})
+
+type AppState = ReturnType<typeof appReducer>
+
+function rootReducer(state: AppState | undefined, action: UnknownAction) {
+  if (state !== undefined && signedOut.match(action)) {
+    const initialState = appReducer(undefined, action)
+
+    return {
+      ...initialState,
+      connectedRepos: state.connectedRepos,
+      drafts: state.drafts,
+      pendingReviewComments: state.pendingReviewComments
+    }
+  }
+
+  return appReducer(state, action)
+}
+
 export function createStore(preloadedState?: PreloadedState) {
   const store = configureStore({
     middleware: (getDefaultMiddleware) =>
@@ -73,25 +123,7 @@ export function createStore(preloadedState?: PreloadedState) {
       pendingReviewComments: loadPendingReviewCommentsFromStorage(),
       recentReviewers: loadRecentReviewersFromStorage()
     },
-    reducer: {
-      checks: checksReducer,
-      comments: commentsReducer,
-      commits: commitsReducer,
-      connectedRepos: connectedReposReducer,
-      drafts: draftsReducer,
-      mergeDrawer: mergeDrawerReducer,
-      mergeOptions: mergeOptionsReducer,
-      modifiedFiles: modifiedFilesReducer,
-      pendingReviewComments: pendingReviewCommentsReducer,
-      pendingReviews: pendingReviewsReducer,
-      pullRequests: pullRequestsReducer,
-      reactions: reactionsReducer,
-      recentReviewers: recentReviewersReducer,
-      reviewerSuggestions: reviewerSuggestionsReducer,
-      reviews: reviewsReducer,
-      reviewThreads: reviewThreadsReducer,
-      tasks: tasksReducer
-    }
+    reducer: rootReducer
   })
 
   // Sync drafts to localStorage on every change

@@ -13,7 +13,7 @@ import { EtagStore } from '../services/etag-store'
 import { GitHubRest } from '../services/github-rest'
 import { collectLiterals } from './__test-helpers__/sql-introspection'
 import {
-  __checksTesting,
+  clearHeadShaCache,
   syncChecks,
   type SyncChecksParams
 } from './sync-checks'
@@ -200,7 +200,7 @@ const buildCheckRun = (
 })
 
 afterEach(() => {
-  __checksTesting.clearHeadShaCache()
+  clearHeadShaCache()
 })
 
 describe('syncChecks', () => {
