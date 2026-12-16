@@ -5,7 +5,7 @@ import {
   Rows3Icon,
   UnfoldVertical
 } from 'lucide-react'
-import { memo, useMemo, useState, type ReactElement } from 'react'
+import { memo, useCallback, useMemo, useState, type ReactElement } from 'react'
 import { shallowEqual } from 'react-redux'
 import { toast } from 'sonner'
 
@@ -31,6 +31,7 @@ import {
   type DiffLayout,
   type FullFileContents
 } from '../diffs/PierreDiff'
+import type { FileViewState } from './file-view-state'
 import { ImageFileView } from './ImageFileView'
 
 const emptyPendingComments: PendingReviewComment[] = []
@@ -61,59 +62,38 @@ interface ModifiedFileCardProps {
   eager?: boolean
   file: ModifiedFile
   layout?: DiffLayout
+  onViewStateChange: (filePath: string, change: Partial<FileViewState>) => void
   pullRequest: PullRequest
+  // Held by the files list rather than the card, so it survives the card
+  // scrolling out of the virtualized list and back.
+  viewState: FileViewState
 }
 
 export const ModifiedFileCard = memo(function ModifiedFileCard({
   eager = false,
   file,
   layout = 'unified',
-  pullRequest
+  onViewStateChange,
+  pullRequest,
+  viewState
 }: ModifiedFileCardProps): ReactElement {
-  // Per-file layout override. Most files follow the global setting; this lets
-  // a single diff be flipped between unified and split without affecting the
-  // rest of the view. Session-only on purpose.
-  const [layoutOverride, setLayoutOverride] = useState<DiffLayout | null>(null)
-  const effectiveLayout = layoutOverride ?? layout
-
   const filePath = file.filePath
+  const viewControls = useFileViewControls({
+    eager,
+    filePath,
+    layout,
+    onViewStateChange,
+    viewState
+  })
+  const effectiveLayout = viewControls.layout
+
   const hasTextDiff = !isImagePath(filePath) && Boolean(file.diffHunk)
   const viewFileUrl = `https://github.com/${pullRequest.repositoryOwner}/${pullRequest.repositoryName}/blob/HEAD/${encodeURI(filePath)}`
 
-  const cacheKey = getFullFileCacheKey(file)
-  const [loadedFullFile, setLoadedFullFile] = useState<LoadedFullFile | null>(
-    null
-  )
-  const [isExpanding, setIsExpanding] = useState(false)
-
-  const fullFile =
-    loadedFullFile?.key === cacheKey
-      ? loadedFullFile.contents
-      : (fullFileCache.get(cacheKey) ?? null)
+  const { fullFile, handleExpand, isExpanding } = useFullFile(file, pullRequest)
 
   const canExpand = hasTextDiff && !fullFile
-
-  // Split view has nothing to show for fully added or deleted files — the
-  // other side would be empty, so the package renders a single column and
-  // the toggle looks like a no-op. Hide it for those files.
-  const canToggleLayout =
-    hasTextDiff && file.status !== 'added' && file.status !== 'removed'
-
-  const handleExpand = () => {
-    expandFullFile({
-      cacheKey,
-      file,
-      fullFile,
-      isExpanding,
-      pullRequest,
-      setIsExpanding,
-      setLoadedFullFile
-    })
-  }
-
-  const handleToggleLayout = () => {
-    setLayoutOverride(toggleLayout(effectiveLayout))
-  }
+  const canToggleLayout = hasTextDiff && hasBothSides(file)
 
   const allPendingComments = useAppSelector(
     (state) =>
@@ -140,7 +120,10 @@ export const ModifiedFileCard = memo(function ModifiedFileCard({
 
   return (
     <div ref={landmarkRef}>
-      <FileCard>
+      <FileCard
+        collapsed={viewState.collapsed}
+        onCollapsedChange={viewControls.onCollapsedChange}
+      >
         <FileCardHeader>
           <div className="flex-1 flex items-center gap-2 font-mono text-xs">
             <span className="truncate">{file.filePath}</span>
@@ -163,7 +146,7 @@ export const ModifiedFileCard = memo(function ModifiedFileCard({
             {canToggleLayout && (
               <LayoutToggleButton
                 layout={effectiveLayout}
-                onToggle={handleToggleLayout}
+                onToggle={viewControls.onToggleLayout}
               />
             )}
 
@@ -194,9 +177,10 @@ export const ModifiedFileCard = memo(function ModifiedFileCard({
         </FileCardHeader>
 
         <FileCardBody
-          eager={eager}
+          eager={viewControls.eager}
           fallback={<DiffQueuedFallback />}
           lazy={Boolean(file.diffHunk)}
+          onRendered={viewControls.onRendered}
         >
           <ModifiedFileBody
             file={file}
@@ -211,6 +195,99 @@ export const ModifiedFileCard = memo(function ModifiedFileCard({
     </div>
   )
 })
+
+function useFullFile(
+  file: ModifiedFile,
+  pullRequest: PullRequest
+): {
+  fullFile: FullFileContents | null
+  handleExpand: () => void
+  isExpanding: boolean
+} {
+  const cacheKey = getFullFileCacheKey(file)
+  const [loadedFullFile, setLoadedFullFile] = useState<LoadedFullFile | null>(
+    null
+  )
+  const [isExpanding, setIsExpanding] = useState(false)
+
+  const fullFile =
+    loadedFullFile?.key === cacheKey
+      ? loadedFullFile.contents
+      : (fullFileCache.get(cacheKey) ?? null)
+
+  const handleExpand = () => {
+    expandFullFile({
+      cacheKey,
+      file,
+      fullFile,
+      isExpanding,
+      pullRequest,
+      setIsExpanding,
+      setLoadedFullFile
+    })
+  }
+
+  return { fullFile, handleExpand, isExpanding }
+}
+
+// Split view has nothing to show for fully added or deleted files — the other
+// side would be empty, so the package renders a single column and the toggle
+// looks like a no-op. Hide it for those files.
+function hasBothSides(file: ModifiedFile): boolean {
+  return file.status !== 'added' && file.status !== 'removed'
+}
+
+interface FileViewControls {
+  // Render the diff straight away, without the lazy queue: one of the first
+  // files, or one that already rendered before the card was remounted.
+  eager: boolean
+  layout: DiffLayout
+  onCollapsedChange: (collapsed: boolean) => void
+  onRendered: () => void
+  onToggleLayout: () => void
+}
+
+function useFileViewControls({
+  eager,
+  filePath,
+  layout,
+  onViewStateChange,
+  viewState
+}: {
+  eager: boolean
+  filePath: string
+  layout: DiffLayout
+  onViewStateChange: (filePath: string, change: Partial<FileViewState>) => void
+  viewState: FileViewState
+}): FileViewControls {
+  // Per-file layout override. Most files follow the global setting; this lets
+  // a single diff be flipped between unified and split without affecting the
+  // rest of the view. Session-only on purpose.
+  const effectiveLayout = viewState.layoutOverride ?? layout
+
+  const onCollapsedChange = useCallback(
+    (collapsed: boolean) => {
+      onViewStateChange(filePath, { collapsed })
+    },
+    [filePath, onViewStateChange]
+  )
+
+  const onRendered = useCallback(() => {
+    onViewStateChange(filePath, { rendered: true })
+  }, [filePath, onViewStateChange])
+
+  return {
+    eager: eager || viewState.rendered,
+    layout: effectiveLayout,
+    onCollapsedChange,
+    onRendered,
+    onToggleLayout: () => {
+      onViewStateChange(filePath, {
+        layoutOverride: toggleLayout(effectiveLayout)
+      })
+    }
+  }
+}
 
 function DiffQueuedFallback(): ReactElement {
   return (

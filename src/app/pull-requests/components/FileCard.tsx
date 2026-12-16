@@ -35,15 +35,26 @@ const FileCardContext = createContext<FileCardContextValue>({
 
 interface FileCardProps {
   children?: React.ReactNode | string
+  // Pass both to keep the collapsed state outside the card, e.g. so a card in
+  // a virtualized list stays collapsed after it is unmounted and remounted.
+  collapsed?: boolean
+  onCollapsedChange?: (collapsed: boolean) => void
 }
 
-export function FileCard({ children }: FileCardProps): ReactElement {
-  const [isCollapsed, setIsCollapsed] = useState(false)
+export function FileCard({
+  children,
+  collapsed,
+  onCollapsedChange
+}: FileCardProps): ReactElement {
+  const [ownIsCollapsed, setOwnIsCollapsed] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
+
+  const isCollapsed = collapsed ?? ownIsCollapsed
+  const setIsCollapsed = onCollapsedChange ?? setOwnIsCollapsed
 
   const value = useMemo(
     () => ({ cardRef, isCollapsed, setIsCollapsed }),
-    [isCollapsed]
+    [isCollapsed, setIsCollapsed]
   )
 
   return (
@@ -181,18 +192,21 @@ interface FileCardBodyProps {
   eager?: boolean
   fallback?: React.ReactNode
   lazy?: boolean
+  onRendered?: () => void
 }
 
 export function FileCardBody({
   children,
   eager = false,
   fallback = null,
-  lazy = false
+  lazy = false,
+  onRendered
 }: FileCardBodyProps): ReactElement | null {
   const { isCollapsed } = useContext(FileCardContext)
   const { ref, shouldRender } = useLazyRender<HTMLDivElement>({
     eager: eager || !lazy,
-    enabled: lazy
+    enabled: lazy,
+    onRender: onRendered
   })
 
   if (isCollapsed) {

@@ -15,6 +15,13 @@ import { useAppSelector } from '@/app/store/hooks'
 import { useVirtualList } from '@/app/pull-requests/use-virtual-list'
 
 import { createFileTree, extractGroupedFilesFromTree } from './files/file-tree'
+import {
+  fileViewStateKey,
+  getFileViewState,
+  updateFileViewState,
+  type FileViewState,
+  type FileViewStates
+} from './files/file-view-state'
 import { ModifiedFileCard } from './files/ModifiedFileCard'
 import type { DiffLayout } from './diffs/PierreDiff'
 import { useDiffLayout } from './diffs/use-diff-layout'
@@ -37,7 +44,23 @@ export const FilesView = memo(function FilesView({
   )
 
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  const [fileViewStates, setFileViewStates] = useState<FileViewStates>({})
   const [layout] = useDiffLayout()
+
+  // Keyed by pull request as well as path: the view stays mounted when
+  // another pull request opens on the Files tab.
+  const updateFileView = useCallback(
+    (filePath: string, change: Partial<FileViewState>) => {
+      setFileViewStates((previous) =>
+        updateFileViewState(
+          previous,
+          fileViewStateKey(pullRequest.id, filePath),
+          change
+        )
+      )
+    },
+    [pullRequest.id]
+  )
 
   const sortedFiles = useMemo(() => {
     return [...files].sort((a, b) => {
@@ -166,7 +189,12 @@ export const FilesView = memo(function FilesView({
                     eager={eagerFilePaths.has(row.filePath)}
                     file={filesByPath.get(row.filePath)}
                     layout={layout}
+                    onViewStateChange={updateFileView}
                     pullRequest={pullRequest}
+                    viewState={getFileViewState(
+                      fileViewStates,
+                      fileViewStateKey(pullRequest.id, row.filePath)
+                    )}
                   />
                 )}
               </div>
@@ -216,12 +244,16 @@ function FileRow({
   eager,
   file,
   layout,
-  pullRequest
+  onViewStateChange,
+  pullRequest,
+  viewState
 }: {
   eager: boolean
   file: ModifiedFile | undefined
   layout: DiffLayout
+  onViewStateChange: (filePath: string, change: Partial<FileViewState>) => void
   pullRequest: PullRequest
+  viewState: FileViewState
 }): ReactElement | null {
   if (!file) {
     return null
@@ -232,7 +264,9 @@ function FileRow({
       eager={eager}
       file={file}
       layout={layout}
+      onViewStateChange={onViewStateChange}
       pullRequest={pullRequest}
+      viewState={viewState}
     />
   )
 }
