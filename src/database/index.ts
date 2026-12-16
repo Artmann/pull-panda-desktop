@@ -6,6 +6,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
+import { openWithRecovery, writeFileAtomically } from './database-file'
 import * as schema from './schema'
 
 function isCliMode(): boolean {
@@ -81,10 +82,16 @@ export function getWasmPath(): string {
 let database: ReturnType<typeof drizzle> | null = null
 let sqliteInstance: SqlJsDatabase | null = null
 let savedTotalChanges: number | null = null
+let openDatabasePath: string | null = null
 
-export async function initializeDatabase(): Promise<
-  ReturnType<typeof drizzle>
-> {
+interface InitializeDatabaseOptions {
+  // Tests point this at a temporary directory.
+  databasePath?: string
+}
+
+export async function initializeDatabase({
+  databasePath = getDatabasePath()
+}: InitializeDatabaseOptions = {}): Promise<ReturnType<typeof drizzle>> {
   if (database) {
     return database
   }
@@ -95,23 +102,37 @@ export async function initializeDatabase(): Promise<
     wasmBuffer.byteOffset + wasmBuffer.byteLength
   ) as ArrayBuffer
   const SQL = await initSqlJs({ wasmBinary })
-  const databasePath = getDatabasePath()
-
-  let fileBuffer: Buffer | null = null
-
-  if (fs.existsSync(databasePath)) {
-    fileBuffer = fs.readFileSync(databasePath)
-  }
-
-  sqliteInstance = fileBuffer
-    ? new SQL.Database(fileBuffer)
-    : new SQL.Database()
-
-  database = drizzle(sqliteInstance, { schema })
-
-  // Apply database migrations
   const migrationsPath = getMigrationsPath()
-  migrate(database, { migrationsFolder: migrationsPath })
+
+  const opened = openWithRecovery(databasePath, {
+    onRecovered: (corruptPath, error) => {
+      console.error(
+        `Could not open the database. Moved it to ${corruptPath} and started with an empty one.`,
+        error
+      )
+    },
+    open: (contents) => {
+      const instance = contents
+        ? new SQL.Database(contents)
+        : new SQL.Database()
+
+      try {
+        const drizzleDatabase = drizzle(instance, { schema })
+
+        migrate(drizzleDatabase, { migrationsFolder: migrationsPath })
+
+        return { drizzleDatabase, instance }
+      } catch (error) {
+        instance.close()
+
+        throw error
+      }
+    }
+  })
+
+  sqliteInstance = opened.instance
+  database = opened.drizzleDatabase
+  openDatabasePath = databasePath
 
   return database
 }
@@ -131,7 +152,7 @@ export function isDatabaseInitialized(): boolean {
 }
 
 export function saveDatabase(): void {
-  if (!sqliteInstance) {
+  if (!sqliteInstance || !openDatabasePath) {
     return
   }
 
@@ -143,18 +164,10 @@ export function saveDatabase(): void {
     return
   }
 
-  const databasePath = getDatabasePath()
   const data = sqliteInstance.export()
-  const buffer = Buffer.from(data)
 
-  // Ensure directory exists
-  const dir = path.dirname(databasePath)
-
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
-
-  fs.writeFileSync(databasePath, buffer)
+  fs.mkdirSync(path.dirname(openDatabasePath), { recursive: true })
+  writeFileAtomically(openDatabasePath, data)
 
   savedTotalChanges = totalChanges
 }
@@ -178,4 +191,5 @@ export function closeDatabase(): void {
   }
 
   database = null
+  openDatabasePath = null
 }
