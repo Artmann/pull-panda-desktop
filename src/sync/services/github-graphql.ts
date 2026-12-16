@@ -9,7 +9,8 @@ import {
   SchemaDecodeError,
   SecondaryRateLimitError,
   UnauthenticatedError,
-  type GitHubTransportError
+  type GitHubTransportError,
+  type GraphQLErrorEntry
 } from '../errors'
 import { reportSessionExpired } from '../../main/session-expiry'
 import { retryTransport } from '../retry'
@@ -54,6 +55,18 @@ function statusOf(error: unknown): number | undefined {
   return (error as { status?: number } | null)?.status
 }
 
+function errorEntryOf(entry: {
+  message: string
+  path?: ReadonlyArray<number | string>
+  type?: string
+}): GraphQLErrorEntry {
+  return {
+    message: entry.message,
+    ...(entry.path ? { path: entry.path } : {}),
+    ...(entry.type ? { type: entry.type } : {})
+  }
+}
+
 function classifyGraphQLResponseError(
   error: GraphqlResponseError<unknown>,
   query: string
@@ -74,7 +87,8 @@ function classifyGraphQLResponseError(
   if (error.errors && error.errors.length > 0) {
     return new GraphQLError({
       query,
-      errors: error.errors.map((entry) => ({ message: entry.message }))
+      errors: error.errors.map(errorEntryOf),
+      data: error.data
     })
   }
 

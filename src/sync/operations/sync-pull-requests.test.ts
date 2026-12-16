@@ -1,11 +1,20 @@
 import { Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { NetworkError } from '../errors'
+import {
+  GraphQLError,
+  NetworkError,
+  type GitHubTransportError
+} from '../errors'
 import type { PullRequestNode } from '../schemas/github-graphql'
 import { Database } from '../services/database'
 import { GitHubGraphQL } from '../services/github-graphql'
-import { buildFingerprint, syncPullRequests } from './sync-pull-requests'
+import { collectLiterals } from './__test-helpers__/sql-introspection'
+import {
+  buildFingerprint,
+  syncPullRequests,
+  syncStalePullRequests
+} from './sync-pull-requests'
 
 const timeOne = '2026-01-01T00:00:00Z'
 const timeTwo = '2026-01-02T00:00:00Z'
@@ -48,10 +57,23 @@ const knownRow = (row: KnownRow): Required<KnownRow> => ({
 // A fake drizzle handle implementing only the fluent chains the operations
 // under test invoke, recording writes so assertions can inspect them.
 const makeStubDatabase = (knownRows: ReadonlyArray<KnownRow>) => {
+  const deletedIds = new Set<string>()
   const inserts: Array<Record<string, unknown>> = []
   const updates: Array<Record<string, unknown>> = []
+  const knownIds = new Set(knownRows.map((row) => row.id))
 
   const fakeDb = {
+    delete: () => ({
+      where: (condition: unknown) => ({
+        run: () => {
+          for (const literal of collectLiterals(condition, new WeakSet())) {
+            if (knownIds.has(literal)) {
+              deletedIds.add(literal)
+            }
+          }
+        }
+      })
+    }),
     insert: () => ({
       values: (record: Record<string, unknown>) => ({
         onConflictDoUpdate: () => ({
@@ -84,14 +106,15 @@ const makeStubDatabase = (knownRows: ReadonlyArray<KnownRow>) => {
       Effect.sync(() => fn(fakeDb as never))
   })
 
-  return { inserts, layer, updates }
+  return { deletedIds, inserts, layer, updates }
 }
 
 interface StubGraphQLOptions {
   assigned?: ReadonlyArray<ProbeNode>
   authored?: ReadonlyArray<ProbeNode>
   authoredSecondPage?: ReadonlyArray<ProbeNode>
-  hydrationFails?: boolean
+  // Returns the error a hydration request for `ids` fails with, if any.
+  hydrationFailure?: (ids: ReadonlyArray<string>) => GitHubTransportError | null
   nodesById?: Record<string, PullRequestNode | null>
   reviewRequested?: ReadonlyArray<ProbeNode>
 }
@@ -107,6 +130,25 @@ const probeBucket = (
     ...node
   }))
 })
+
+const hydrationResponse = <A>(
+  options: StubGraphQLOptions,
+  ids: ReadonlyArray<string>
+) => {
+  const failure = options.hydrationFailure?.(ids)
+
+  if (failure) {
+    return Effect.fail(failure)
+  }
+
+  const response: Record<string, unknown> = { rateLimit }
+
+  ids.forEach((id, index) => {
+    response[`pr${index}`] = options.nodesById?.[id] ?? null
+  })
+
+  return Effect.succeed(response as A)
+}
 
 const makeStubGraphQL = (options: StubGraphQLOptions) => {
   const hydrationCalls: string[][] = []
@@ -139,19 +181,7 @@ const makeStubGraphQL = (options: StubGraphQLOptions) => {
 
       hydrationCalls.push(ids)
 
-      if (options.hydrationFails === true) {
-        return Effect.fail(
-          new NetworkError({ route: 'graphql', cause: 'connection reset' })
-        )
-      }
-
-      const response: Record<string, unknown> = { rateLimit }
-
-      ids.forEach((id, index) => {
-        response[`pr${index}`] = options.nodesById?.[id] ?? null
-      })
-
-      return Effect.succeed(response as A)
+      return hydrationResponse<A>(options, ids)
     }
   })
 
@@ -488,7 +518,8 @@ describe('syncPullRequests', () => {
     const database = makeStubDatabase([{ id: 'pr-1', updatedAt: timeOne }])
     const graphql = makeStubGraphQL({
       authored: [{ id: 'pr-1', updatedAt: timeTwo }],
-      hydrationFails: true
+      hydrationFailure: () =>
+        new NetworkError({ route: 'graphql', cause: 'connection reset' })
     })
 
     const result = await runSync(database, graphql)
@@ -521,6 +552,164 @@ describe('syncPullRequests', () => {
     expect(graphql.hydrationCalls).toEqual([['pr-1']])
     expect(database.inserts).toEqual([])
     expect(database.updates).toEqual([])
+  })
+})
+
+// What GitHub sends when one alias of a hydration query names a node that no
+// longer exists: the other aliases resolve and `errors` names the failed one.
+const partialHydrationError = (
+  data: Record<string, unknown>,
+  errors: GraphQLError['errors']
+) => new GraphQLError({ query: 'HydratePullRequests', errors, data })
+
+const notFoundError = (alias: string) => ({
+  message: 'Could not resolve to a node with the global id',
+  path: [alias],
+  type: 'NOT_FOUND'
+})
+
+describe('syncPullRequests with partial hydration', () => {
+  it('keeps the aliases that resolved when another one is not found', async () => {
+    const database = makeStubDatabase([])
+    const graphql = makeStubGraphQL({
+      authored: [
+        { id: 'pr-1', updatedAt: timeOne },
+        { id: 'pr-2', updatedAt: timeOne }
+      ],
+      hydrationFailure: () =>
+        partialHydrationError(
+          { pr0: makePullRequestNode('pr-1'), pr1: null, rateLimit },
+          [notFoundError('pr1')]
+        )
+    })
+
+    const result = await runSync(database, graphql)
+
+    expect(result).toEqual({
+      synced: 1,
+      syncedIds: new Set(['pr-1', 'pr-2']),
+      errors: [],
+      hasChanges: true
+    })
+    expect(database.inserts).toEqual([
+      expectedPersistedRecord(
+        'pr-1',
+        { isAuthor: true, isAssignee: false, isReviewer: false },
+        timeOne
+      )
+    ])
+  })
+
+  it('keeps the batches that worked when another batch fails', async () => {
+    const ids = Array.from({ length: 26 }, (_, index) => `pr-${index + 1}`)
+    const database = makeStubDatabase([])
+    const graphql = makeStubGraphQL({
+      authored: ids.map((id) => ({ id, updatedAt: timeOne })),
+      hydrationFailure: (batchIds) =>
+        batchIds.includes('pr-1')
+          ? new NetworkError({ route: 'graphql', cause: 'connection reset' })
+          : null,
+      nodesById: { 'pr-26': makePullRequestNode('pr-26') }
+    })
+
+    const result = await runSync(database, graphql)
+
+    expect(result).toEqual({
+      synced: 1,
+      syncedIds: new Set(ids),
+      errors: [expect.stringContaining('Failed to hydrate PRs:') as unknown],
+      hasChanges: true
+    })
+    expect(database.inserts).toEqual([
+      expectedPersistedRecord(
+        'pr-26',
+        { isAuthor: true, isAssignee: false, isReviewer: false },
+        timeOne
+      )
+    ])
+  })
+})
+
+const runStaleSync = (
+  database: ReturnType<typeof makeStubDatabase>,
+  graphql: ReturnType<typeof makeStubGraphQL>
+) =>
+  Effect.runPromise(
+    Effect.provide(
+      syncStalePullRequests(new Set()),
+      Layer.mergeAll(database.layer, graphql.layer)
+    )
+  )
+
+describe('syncStalePullRequests', () => {
+  it('deletes a pull request whose node is not found and updates the rest', async () => {
+    const database = makeStubDatabase([
+      { id: 'pr-1', updatedAt: timeOne },
+      { id: 'pr-2', updatedAt: timeOne }
+    ])
+    const graphql = makeStubGraphQL({
+      hydrationFailure: () =>
+        partialHydrationError(
+          {
+            pr0: makePullRequestNode('pr-1', {
+              closedAt: timeTwo,
+              state: 'CLOSED',
+              updatedAt: timeTwo
+            }),
+            pr1: null,
+            rateLimit
+          },
+          [notFoundError('pr1')]
+        )
+    })
+
+    const result = await runStaleSync(database, graphql)
+
+    expect(result).toEqual(2)
+    expect(database.deletedIds).toEqual(new Set(['pr-2']))
+    expect(database.updates).toEqual([
+      {
+        state: 'CLOSED',
+        closedAt: timeTwo,
+        mergedAt: null,
+        updatedAt: timeTwo,
+        isAuthor: false,
+        isAssignee: false,
+        isReviewer: false,
+        syncedAt: expect.any(String) as unknown
+      }
+    ])
+  })
+
+  it('deletes nothing when the whole request fails', async () => {
+    const database = makeStubDatabase([{ id: 'pr-1', updatedAt: timeOne }])
+    const graphql = makeStubGraphQL({
+      hydrationFailure: () =>
+        partialHydrationError({ rateLimit }, [
+          { message: 'Something went wrong', type: 'INTERNAL' }
+        ])
+    })
+
+    const result = await runStaleSync(database, graphql)
+
+    expect(result).toEqual(0)
+    expect(database.deletedIds).toEqual(new Set())
+    expect(database.updates).toEqual([])
+  })
+
+  it('leaves a pull request alone when its alias fails for another reason', async () => {
+    const database = makeStubDatabase([{ id: 'pr-1', updatedAt: timeOne }])
+    const graphql = makeStubGraphQL({
+      hydrationFailure: () =>
+        partialHydrationError({ pr0: null, rateLimit }, [
+          { message: 'Timeout', path: ['pr0', 'labels'], type: 'TIMEOUT' }
+        ])
+    })
+
+    const result = await runStaleSync(database, graphql)
+
+    expect(result).toEqual(0)
+    expect(database.deletedIds).toEqual(new Set())
   })
 })
 

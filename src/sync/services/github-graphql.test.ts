@@ -69,7 +69,34 @@ describe('classifyGraphQLError', () => {
     expect(result).toEqual(
       new GraphQLError({
         query,
-        errors: [{ message: 'Field "nope" does not exist.' }]
+        errors: [{ message: 'Field "nope" does not exist.' }],
+        data: null
+      })
+    )
+  })
+
+  it('keeps the path, type and partial data of a response with GraphQL errors', () => {
+    const response = {
+      data: { pr0: { id: 'PR_1' }, pr1: null },
+      errors: [
+        { message: 'Could not resolve', path: ['pr1'], type: 'NOT_FOUND' }
+      ]
+    } as unknown as ConstructorParameters<typeof GraphqlResponseError>[2]
+    const error = new GraphqlResponseError(
+      { method: 'POST', url: '/graphql' },
+      {},
+      response
+    )
+
+    const result = classifyGraphQLError(error, query)
+
+    expect(result).toEqual(
+      new GraphQLError({
+        query,
+        errors: [
+          { message: 'Could not resolve', path: ['pr1'], type: 'NOT_FOUND' }
+        ],
+        data: { pr0: { id: 'PR_1' }, pr1: null }
       })
     )
   })

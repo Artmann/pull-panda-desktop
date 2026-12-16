@@ -47,9 +47,21 @@ export class SecondaryRateLimitError extends Data.TaggedError(
   readonly retryAfterMs: number
 }> {}
 
+export interface GraphQLErrorEntry {
+  readonly message: string
+  // The response path the error belongs to, e.g. `['pr3']` for an aliased
+  // field. Absent for errors about the whole request.
+  readonly path?: ReadonlyArray<number | string>
+  // GitHub's error type, e.g. `NOT_FOUND` or `FORBIDDEN`.
+  readonly type?: string
+}
+
 export class GraphQLError extends Data.TaggedError('GraphQLError')<{
   readonly query: string
-  readonly errors: ReadonlyArray<{ readonly message: string }>
+  readonly errors: ReadonlyArray<GraphQLErrorEntry>
+  // The partial `data` GitHub returned next to the errors. Aliases that
+  // resolved are present even when others failed.
+  readonly data?: unknown
 }> {}
 
 export class SchemaDecodeError extends Data.TaggedError('SchemaDecodeError')<{
