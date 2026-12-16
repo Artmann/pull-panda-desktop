@@ -11,17 +11,21 @@ import {
 } from '../effect-handler'
 import { ValidationError } from '../errors'
 import {
-  activatePullRequest,
-  addReviewers,
-  clearFocusedPullRequest,
   dequeuePullRequest,
   disableAutoMerge,
   enableAutoMerge,
-  enqueuePullRequest,
-  fetchMergeOptions,
+  enqueuePullRequest
+} from '../operations/merge-automation'
+import { fetchMergeOptions } from '../operations/merge-requirements'
+import {
+  addReviewers,
+  removeReviewers
+} from '../operations/pull-request-reviewers'
+import {
+  activatePullRequest,
+  clearFocusedPullRequest,
   fetchPullRequestDetails,
   mergePullRequest,
-  removeReviewers,
   setFocusedPullRequest,
   setPullRequestHidden,
   syncPullRequestNow,
