@@ -4,13 +4,16 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/app/components/ui/avatar'
 import { Button } from '@/app/components/ui/button'
 import { Textarea } from '@/app/components/ui/textarea'
 import { useAuth } from '@/app/lib/store/authContext'
-import { startPendingReview } from '@/app/pull-requests/start-pending-review'
 import {
-  draftsActions,
-  getDraftKeyForInlineComment
-} from '@/app/store/drafts-slice'
+  queueCommentForReviewStart,
+  startPendingReview
+} from '@/app/pull-requests/start-pending-review'
+import { getDraftKeyForInlineComment } from '@/app/store/drafts-slice'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
-import { pendingReviewCommentsActions } from '@/app/store/pending-review-comments-slice'
+import {
+  pendingReviewCommentsActions,
+  type PendingReviewComment
+} from '@/app/store/pending-review-comments-slice'
 import { useDraft } from '@/app/store/use-draft'
 import type { PullRequest } from '@/types/pull-request'
 
@@ -67,8 +70,9 @@ export const InlineCommentInput = memo(function InlineCommentInput({
 
   // Adds the comment straight away and starts the review in the background
   // when there is none yet. Pending comments stay local until the review is
-  // submitted, so only starting the review can fail here; that takes the
-  // comment back out and restores the draft so nothing typed is lost.
+  // submitted, so only starting the review can fail here; that takes out
+  // every comment added while it was starting and restores their drafts so
+  // nothing typed is lost.
   const handleSubmit = () => {
     const trimmedBody = localBody.trim()
 
@@ -76,42 +80,27 @@ export const InlineCommentInput = memo(function InlineCommentInput({
       return
     }
 
-    const commentId = `temp-${crypto.randomUUID()}`
     const pullRequestId = pullRequest.id
+    const comment: PendingReviewComment = {
+      body: trimmedBody,
+      id: `temp-${crypto.randomUUID()}`,
+      line,
+      path: filePath,
+      side
+    }
 
     dispatch(
-      pendingReviewCommentsActions.addComment({
-        pullRequestId,
-        comment: {
-          body: trimmedBody,
-          id: commentId,
-          line,
-          path: filePath,
-          side
-        }
-      })
+      pendingReviewCommentsActions.addComment({ comment, pullRequestId })
     )
 
     clearDraft()
     onCancel()
 
-    if (pendingReview) {
-      return
+    if (!pendingReview) {
+      startPendingReview({ dispatch, pullRequest })
     }
 
-    startPendingReview({
-      dispatch,
-      onFailure: () => {
-        dispatch(
-          pendingReviewCommentsActions.removeComment({
-            commentId,
-            pullRequestId
-          })
-        )
-        dispatch(draftsActions.setDraft({ body: trimmedBody, key: draftKey }))
-      },
-      pullRequest
-    })
+    queueCommentForReviewStart(pullRequestId, comment)
   }
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {

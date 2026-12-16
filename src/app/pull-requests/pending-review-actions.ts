@@ -14,6 +14,8 @@ import {
 } from '@/app/store/pending-reviews-slice'
 import type { PullRequest } from '@/types/pull-request'
 
+import { cancelReviewStart } from './start-pending-review'
+
 // Submitting and cancelling a pending review, shared by the ReviewDrawer and
 // the footer action bar. Both surfaces read the same draft body and pending
 // comments out of the store, so either can finish a review.
@@ -125,8 +127,10 @@ export function cancelPendingReview({
 
   const reviewId = pendingReview.gitHubNumericId
 
-  // Nothing reached GitHub yet, so there is nothing to delete remotely.
+  // GitHub hasn't created the review yet. Clear it here, and have the start
+  // delete it once GitHub does, so it doesn't come back.
   if (typeof reviewId !== 'number' || reviewId <= 0) {
+    cancelReviewStart(pullRequest.id)
     clearPendingReview(dispatch, pullRequest.id)
     onSettled?.()
 
