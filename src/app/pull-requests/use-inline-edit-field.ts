@@ -1,14 +1,14 @@
 import { useState } from 'react'
 
 import { updatePullRequest } from '@/app/lib/api'
-import { pendingFields } from '@/app/lib/mutations/pending-fields'
-import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import { useAppDispatch } from '@/app/store/hooks'
-import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import type { PullRequest } from '@/types/pull-request'
 
+import { runPullRequestMutation } from './run-pull-request-mutation'
+
 interface SaveDecision {
-  optimisticPullRequest: PullRequest
+  // The optimistic values of the fields being saved.
+  changes: Partial<PullRequest>
   payload: {
     body?: string
     isDraft?: boolean
@@ -60,19 +60,11 @@ export function useInlineEditField({
 
     setIsEditing(false)
 
-    const originalPullRequest = pullRequest
-    const changedFields = Object.keys(decision.payload) as Array<
-      keyof SaveDecision['payload']
-    >
-
-    runOptimisticMutation({
-      optimistic: () =>
-        dispatch(
-          pullRequestsActions.upsertItem(decision.optimisticPullRequest)
-        ),
-      pendingFields: changedFields.map((field) =>
-        pendingFields.pullRequest(pullRequest.id, field)
-      ),
+    runPullRequestMutation({
+      changes: decision.changes,
+      dispatch,
+      errorMessage,
+      pullRequest,
       request: () =>
         updatePullRequest({
           ...decision.payload,
@@ -80,11 +72,7 @@ export function useInlineEditField({
           pullNumber: pullRequest.number,
           pullRequestId: pullRequest.id,
           repo: pullRequest.repositoryName
-        }),
-      commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),
-      rollback: () =>
-        dispatch(pullRequestsActions.upsertItem(originalPullRequest)),
-      errorMessage
+        })
     })
   }
 

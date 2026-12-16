@@ -1,14 +1,12 @@
 import { UserPlus } from 'lucide-react'
 
 import { requestReviewers } from '@/app/lib/api'
-import { pendingFields } from '@/app/lib/mutations/pending-fields'
-import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import {
   buildReviewerCandidates,
   type ReviewerCandidate,
   type ReviewerSection
 } from '@/app/pull-requests/build-reviewer-candidates'
-import { pullRequestsActions } from '@/app/store/pull-requests-slice'
+import { runPullRequestMutation } from '@/app/pull-requests/run-pull-request-mutation'
 import { recentReviewersActions } from '@/app/store/recent-reviewers-slice'
 
 import { commandRegistry } from '../registry'
@@ -101,44 +99,29 @@ commandRegistry.register<ReviewerCandidate>({
     const previous = pullRequest.requestedReviewers
     const repoFullName = `${pullRequest.repositoryOwner}/${pullRequest.repositoryName}`
 
-    runOptimisticMutation({
-      optimistic: () => {
-        store.dispatch(
-          pullRequestsActions.upsertItem({
-            ...pullRequest,
-            requestedReviewers: [
-              ...previous,
-              { avatarUrl: candidate.avatarUrl, login: candidate.login }
-            ]
-          })
-        )
-
+    runPullRequestMutation({
+      changes: {
+        requestedReviewers: [
+          ...previous,
+          { avatarUrl: candidate.avatarUrl, login: candidate.login }
+        ]
+      },
+      dispatch: store.dispatch,
+      errorMessage: 'Failed to assign reviewer',
+      onOptimistic: () =>
         store.dispatch(
           recentReviewersActions.recordUsage({
             avatarUrl: candidate.avatarUrl,
             login: candidate.login,
             repoFullName
           })
-        )
-      },
-      pendingFields: [
-        pendingFields.pullRequest(pullRequest.id, 'requestedReviewers')
-      ],
+        ),
+      pullRequest,
       request: () =>
         requestReviewers({
           logins: [candidate.login],
           pullRequestId: pullRequest.id
-        }),
-      commit: (updated) =>
-        store.dispatch(pullRequestsActions.upsertItem(updated)),
-      rollback: () =>
-        store.dispatch(
-          pullRequestsActions.upsertItem({
-            ...pullRequest,
-            requestedReviewers: previous
-          })
-        ),
-      errorMessage: 'Failed to assign reviewer'
+        })
     })
   }
 })

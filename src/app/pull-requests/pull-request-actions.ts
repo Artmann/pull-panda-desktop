@@ -10,13 +10,13 @@ import {
   updatePullRequestHidden,
   type MergeOptions
 } from '@/app/lib/api'
-import { pendingFields } from '@/app/lib/mutations/pending-fields'
 import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
 import type { AppDispatch } from '@/app/store'
 import { mergeOptionsActions } from '@/app/store/merge-options-slice'
-import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import type { MergeMethod } from '@/types/merge-requirements'
 import type { PullRequest } from '@/types/pull-request'
+
+import { runPullRequestMutation } from './run-pull-request-mutation'
 
 // The single implementation of each pull request action, kept free of React so
 // the footer bar, the command registry and any menu can share it rather than
@@ -33,14 +33,11 @@ export function closePullRequest({
   dispatch,
   pullRequest
 }: PullRequestActionParameters): void {
-  const originalPullRequest = pullRequest
-
-  runOptimisticMutation({
-    optimistic: () =>
-      dispatch(
-        pullRequestsActions.upsertItem({ ...pullRequest, state: 'CLOSED' })
-      ),
-    pendingFields: [pendingFields.pullRequest(pullRequest.id, 'state')],
+  runPullRequestMutation({
+    changes: { closedAt: new Date().toISOString(), state: 'CLOSED' },
+    dispatch,
+    errorMessage: 'Failed to close pull request',
+    pullRequest,
     request: () =>
       updatePullRequest({
         owner: pullRequest.repositoryOwner,
@@ -48,11 +45,7 @@ export function closePullRequest({
         pullRequestId: pullRequest.id,
         repo: pullRequest.repositoryName,
         state: 'closed'
-      }),
-    commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),
-    rollback: () =>
-      dispatch(pullRequestsActions.upsertItem(originalPullRequest)),
-    errorMessage: 'Failed to close pull request'
+      })
   })
 }
 
@@ -60,14 +53,11 @@ export function reopenPullRequest({
   dispatch,
   pullRequest
 }: PullRequestActionParameters): void {
-  const originalPullRequest = pullRequest
-
-  runOptimisticMutation({
-    optimistic: () =>
-      dispatch(
-        pullRequestsActions.upsertItem({ ...pullRequest, state: 'OPEN' })
-      ),
-    pendingFields: [pendingFields.pullRequest(pullRequest.id, 'state')],
+  runPullRequestMutation({
+    changes: { closedAt: null, state: 'OPEN' },
+    dispatch,
+    errorMessage: 'Failed to reopen pull request',
+    pullRequest,
     request: () =>
       updatePullRequest({
         owner: pullRequest.repositoryOwner,
@@ -75,11 +65,7 @@ export function reopenPullRequest({
         pullRequestId: pullRequest.id,
         repo: pullRequest.repositoryName,
         state: 'open'
-      }),
-    commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),
-    rollback: () =>
-      dispatch(pullRequestsActions.upsertItem(originalPullRequest)),
-    errorMessage: 'Failed to reopen pull request'
+      })
   })
 }
 
@@ -92,41 +78,14 @@ export function togglePullRequestDraft({
   mergeOptions,
   pullRequest
 }: ToggleDraftParameters): void {
-  const originalPullRequest = pullRequest
   const originalMergeOptions = mergeOptions
   const nextIsDraft = !pullRequest.isDraft
 
-  runOptimisticMutation({
-    optimistic: () => {
-      dispatch(
-        pullRequestsActions.upsertItem({ ...pullRequest, isDraft: nextIsDraft })
-      )
-
-      const optimisticMergeOptions = buildOptimisticMergeOptions(
-        mergeOptions,
-        nextIsDraft
-      )
-
-      if (optimisticMergeOptions) {
-        dispatch(
-          mergeOptionsActions.setForPullRequest({
-            options: optimisticMergeOptions,
-            pullRequestId: pullRequest.id
-          })
-        )
-      }
-    },
-    request: () =>
-      updatePullRequest({
-        isDraft: nextIsDraft,
-        owner: pullRequest.repositoryOwner,
-        pullNumber: pullRequest.number,
-        pullRequestId: pullRequest.id,
-        repo: pullRequest.repositoryName
-      }),
-    commit: (updated) => {
-      dispatch(pullRequestsActions.upsertItem(updated))
-
+  runPullRequestMutation({
+    changes: { isDraft: nextIsDraft },
+    dispatch,
+    errorMessage: 'Failed to update draft status',
+    onCommit: () => {
       getMergeOptions(pullRequest.id)
         .then((options) => {
           dispatch(
@@ -141,9 +100,22 @@ export function togglePullRequestDraft({
           // the next page mount or merge-drawer open will reconcile.
         })
     },
-    rollback: () => {
-      dispatch(pullRequestsActions.upsertItem(originalPullRequest))
+    onOptimistic: () => {
+      const optimisticMergeOptions = buildOptimisticMergeOptions(
+        mergeOptions,
+        nextIsDraft
+      )
 
+      if (optimisticMergeOptions) {
+        dispatch(
+          mergeOptionsActions.setForPullRequest({
+            options: optimisticMergeOptions,
+            pullRequestId: pullRequest.id
+          })
+        )
+      }
+    },
+    onRollback: () => {
       if (originalMergeOptions) {
         dispatch(
           mergeOptionsActions.setForPullRequest({
@@ -153,7 +125,15 @@ export function togglePullRequestDraft({
         )
       }
     },
-    errorMessage: 'Failed to update draft status'
+    pullRequest,
+    request: () =>
+      updatePullRequest({
+        isDraft: nextIsDraft,
+        owner: pullRequest.repositoryOwner,
+        pullNumber: pullRequest.number,
+        pullRequestId: pullRequest.id,
+        repo: pullRequest.repositoryName
+      })
   })
 }
 
@@ -168,21 +148,13 @@ export function setPullRequestHidden({
   hidden,
   pullRequest
 }: SetHiddenParameters): void {
-  const originalPullRequest = pullRequest
-
-  runOptimisticMutation({
-    optimistic: () =>
-      dispatch(
-        pullRequestsActions.upsertItem({
-          ...pullRequest,
-          hiddenAt: hidden ? new Date().toISOString() : null
-        })
-      ),
-    pendingFields: [pendingFields.pullRequest(pullRequest.id, 'hiddenAt')],
-    request: () => updatePullRequestHidden(pullRequest.id, hidden),
-    commit: (updated) => {
-      dispatch(pullRequestsActions.upsertItem(updated))
-
+  runPullRequestMutation({
+    changes: { hiddenAt: hidden ? new Date().toISOString() : null },
+    dispatch,
+    errorMessage: hidden
+      ? 'Could not hide the pull request.'
+      : 'Could not unhide the pull request.',
+    onCommit: (updated) => {
       if (hidden) {
         toast.success('Pull request hidden.', {
           action: {
@@ -197,11 +169,8 @@ export function setPullRequestHidden({
         })
       }
     },
-    rollback: () =>
-      dispatch(pullRequestsActions.upsertItem(originalPullRequest)),
-    errorMessage: hidden
-      ? 'Could not hide the pull request.'
-      : 'Could not unhide the pull request.'
+    pullRequest,
+    request: () => updatePullRequestHidden(pullRequest.id, hidden)
   })
 }
 

@@ -16,6 +16,21 @@ const pullRequestsSlice = createSlice({
   name: 'pullRequests',
   initialState,
   reducers: {
+    // Changes only the given fields, so concurrent mutations of other fields
+    // on the same pull request are not undone.
+    patchPullRequest(
+      state,
+      action: PayloadAction<{ changes: Partial<PullRequest>; id: string }>
+    ) {
+      const pullRequest = state.items.find(
+        (item) => item.id === action.payload.id
+      )
+
+      if (pullRequest) {
+        Object.assign(pullRequest, action.payload.changes)
+      }
+    },
+
     setItems(state, action: PayloadAction<PullRequest[]>) {
       state.initialized = true
       state.items = action.payload

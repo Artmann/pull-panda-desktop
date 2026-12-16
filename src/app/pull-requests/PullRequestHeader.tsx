@@ -108,7 +108,7 @@ function InlineEditableTitle({
       }
 
       return {
-        optimisticPullRequest: { ...pullRequest, title: trimmed },
+        changes: { title: trimmed },
         payload: { title: trimmed }
       }
     }
