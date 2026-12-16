@@ -1,5 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
+import { baseOf, isSameRecord } from './reuse-unchanged'
+
 export interface PendingReview {
   authorAvatarUrl: string | null
   authorLogin: string | null
@@ -63,13 +65,17 @@ const pendingReviewsSlice = createSlice({
       state,
       action: PayloadAction<{ pullRequestId: string; review: PendingReview }>
     ) {
-      const existing = state[action.payload.pullRequestId]
+      const existing = baseOf(state)[action.payload.pullRequestId]
 
-      state[action.payload.pullRequestId] = {
+      const review = {
         ...action.payload.review,
         isCollapsed: existing
           ? existing.isCollapsed
           : action.payload.review.isCollapsed
+      }
+
+      if (!isSameRecord(existing, review)) {
+        state[action.payload.pullRequestId] = review
       }
     }
   }
