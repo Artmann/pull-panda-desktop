@@ -128,6 +128,9 @@ const findPendingReviewForCurrentUser = async (
   )
 }
 
+const statusOf = (error: unknown): number | undefined =>
+  (error as { status?: number }).status
+
 // Deletes the pending review on GitHub, treating "already gone" (404) as
 // success so a stale local draft can still be cleaned up afterwards.
 const deletePendingReviewIgnoringMissing = async (
@@ -147,9 +150,7 @@ const deletePendingReviewIgnoringMissing = async (
       review_id: args.reviewId
     })
   } catch (deleteError) {
-    const status = (deleteError as { status?: number }).status
-
-    if (status !== 404) {
+    if (statusOf(deleteError) !== 404) {
       throw deleteError
     }
   }
@@ -342,76 +343,233 @@ const triggerDetailSync = (input: {
     })
   )
 
+const addReviewThreadMutation = `
+  mutation AddReviewThread(
+    $body: String!
+    $line: Int!
+    $path: String!
+    $pullRequestReviewId: ID!
+    $side: DiffSide!
+  ) {
+    addPullRequestReviewThread(
+      input: {
+        body: $body
+        line: $line
+        path: $path
+        pullRequestReviewId: $pullRequestReviewId
+        side: $side
+      }
+    ) {
+      thread {
+        comments(first: 1) {
+          nodes {
+            id
+          }
+        }
+      }
+    }
+  }
+`
+
+const deleteReviewCommentMutation = `
+  mutation DeleteReviewComment($id: ID!) {
+    deletePullRequestReviewComment(input: { id: $id }) {
+      clientMutationId
+    }
+  }
+`
+
+interface AddReviewThreadResponse {
+  addPullRequestReviewThread: {
+    thread: { comments: { nodes: Array<{ id: string } | null> } } | null
+  } | null
+}
+
+// The review's state on GitHub, or null when it no longer exists.
+const fetchReviewState = async (
+  octokit: Octokit,
+  input: SubmitReviewInput
+): Promise<{ nodeId: string; state: string } | null> => {
+  try {
+    const { data } = await octokit.rest.pulls.getReview({
+      owner: input.owner,
+      pull_number: input.pullNumber,
+      repo: input.repo,
+      review_id: input.reviewId
+    })
+
+    return { nodeId: data.node_id, state: data.state }
+  } catch (error) {
+    if (statusOf(error) === 404) {
+      return null
+    }
+
+    throw error
+  }
+}
+
+// Best effort: a comment that can't be removed stays in the pending review,
+// where the user can still see and delete it on GitHub.
+const removeReviewComments = async (
+  octokit: Octokit,
+  commentIds: ReadonlyArray<string>
+) => {
+  await Promise.allSettled(
+    commentIds.map((id) => octokit.graphql(deleteReviewCommentMutation, { id }))
+  )
+}
+
+const addReviewThreads = async (
+  octokit: Octokit,
+  reviewNodeId: string,
+  comments: ReadonlyArray<SubmitReviewComment>
+): Promise<string[]> => {
+  const addedCommentIds: string[] = []
+
+  try {
+    for (const comment of comments) {
+      const response = await octokit.graphql<AddReviewThreadResponse>(
+        addReviewThreadMutation,
+        {
+          body: comment.body,
+          line: comment.line,
+          path: comment.path,
+          pullRequestReviewId: reviewNodeId,
+          side: comment.side
+        }
+      )
+
+      const commentId =
+        response.addPullRequestReviewThread?.thread?.comments.nodes[0]?.id
+
+      if (commentId) {
+        addedCommentIds.push(commentId)
+      }
+    }
+  } catch (error) {
+    await removeReviewComments(octokit, addedCommentIds)
+
+    throw error
+  }
+
+  return addedCommentIds
+}
+
+type SubmitOutcome = 'review-missing' | 'submitted'
+
+// Adds the inline comments to the existing pending review and submits it.
+// Nothing is deleted up front, so a failure leaves the user's pending review
+// (and any comments they added to it on GitHub) exactly as it was: comments
+// added by this call are removed again when the review is still pending.
+const submitExistingReview = async (
+  octokit: Octokit,
+  input: SubmitReviewInput
+): Promise<SubmitOutcome> => {
+  const comments = input.comments ?? []
+  let addedCommentIds: string[] = []
+
+  if (comments.length > 0) {
+    const review = await fetchReviewState(octokit, input)
+
+    if (!review) {
+      return 'review-missing'
+    }
+
+    addedCommentIds = await addReviewThreads(octokit, review.nodeId, comments)
+  }
+
+  try {
+    await octokit.rest.pulls.submitReview({
+      body: input.body ?? '',
+      event: input.event,
+      owner: input.owner,
+      pull_number: input.pullNumber,
+      repo: input.repo,
+      review_id: input.reviewId
+    })
+
+    return 'submitted'
+  } catch (submitError) {
+    return recoverFromFailedSubmit(octokit, input, addedCommentIds, submitError)
+  }
+}
+
+// The submit may have gone through even though the response was lost. Only
+// take the added comments back out when the review is still pending, so
+// published comments are never deleted.
+const recoverFromFailedSubmit = async (
+  octokit: Octokit,
+  input: SubmitReviewInput,
+  addedCommentIds: ReadonlyArray<string>,
+  submitError: unknown
+): Promise<SubmitOutcome> => {
+  if (statusOf(submitError) === 404) {
+    return 'review-missing'
+  }
+
+  if (addedCommentIds.length === 0) {
+    throw submitError
+  }
+
+  const review = await fetchReviewState(octokit, input).catch((): null => null)
+
+  if (review?.state === 'PENDING') {
+    await removeReviewComments(octokit, addedCommentIds)
+  } else if (review) {
+    return 'submitted'
+  }
+
+  throw submitError
+}
+
+// Used only when the pending review no longer exists on GitHub, so there is
+// nothing left to lose by publishing a fresh review in one request.
+const createSubmittedReview = async (
+  octokit: Octokit,
+  input: SubmitReviewInput
+) => {
+  const comments = input.comments ?? []
+
+  await octokit.rest.pulls.createReview({
+    body: input.body ?? '',
+    ...(comments.length > 0
+      ? {
+          comments: comments.map((comment) => ({
+            body: comment.body,
+            line: comment.line,
+            path: comment.path,
+            side: comment.side
+          }))
+        }
+      : {}),
+    event: input.event,
+    owner: input.owner,
+    pull_number: input.pullNumber,
+    repo: input.repo
+  })
+}
+
 export const submitReview = (input: SubmitReviewInput) =>
   Effect.gen(function* () {
     const repository = yield* Repository
     const octokit = octokitFor(input.token)
 
-    const hasComments = !!input.comments && input.comments.length > 0
+    // When the pending review is gone from GitHub, the matching local
+    // PENDING rows must be removed too — the sync never deletes them.
+    const pendingReviewReplaced = yield* Effect.tryPromise({
+      try: async () => {
+        const outcome = await submitExistingReview(octokit, input)
 
-    // Set when the pending review stops existing under its original id on
-    // GitHub (deleted and recreated, or already gone). The matching local
-    // PENDING rows must then be removed — the sync never deletes them.
-    let pendingReviewReplaced = false
+        if (outcome === 'submitted') {
+          return false
+        }
 
-    if (hasComments) {
-      pendingReviewReplaced = true
+        await createSubmittedReview(octokit, input)
 
-      yield* Effect.tryPromise({
-        try: async () => {
-          await deletePendingReviewIgnoringMissing(octokit, input)
-
-          await octokit.rest.pulls.createReview({
-            body: input.body ?? '',
-            comments: input.comments?.map((comment) => ({
-              body: comment.body,
-              line: comment.line,
-              path: comment.path,
-              side: comment.side
-            })),
-            event: input.event,
-            owner: input.owner,
-            pull_number: input.pullNumber,
-            repo: input.repo
-          })
-        },
-        catch: octokitErrorOf('pulls.createReview (with comments)')
-      })
-    } else {
-      pendingReviewReplaced = yield* Effect.tryPromise({
-        try: async () => {
-          try {
-            await octokit.rest.pulls.submitReview({
-              body: input.body ?? '',
-              event: input.event,
-              owner: input.owner,
-              pull_number: input.pullNumber,
-              repo: input.repo,
-              review_id: input.reviewId
-            })
-
-            return false
-          } catch (submitError) {
-            const status = (submitError as { status?: number }).status
-
-            if (status === 404) {
-              await octokit.rest.pulls.createReview({
-                body: input.body ?? '',
-                event: input.event,
-                owner: input.owner,
-                pull_number: input.pullNumber,
-                repo: input.repo
-              })
-
-              return true
-            }
-
-            throw submitError
-          }
-        },
-        catch: octokitErrorOf('pulls.submitReview')
-      })
-    }
+        return true
+      },
+      catch: octokitErrorOf('pulls.submitReview')
+    })
 
     const pullRequest = yield* repository.findPullRequestByCoords({
       number: input.pullNumber,
