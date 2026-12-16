@@ -1,7 +1,6 @@
 import {
   combineReducers,
   configureStore,
-  createAction,
   type UnknownAction
 } from '@reduxjs/toolkit'
 
@@ -43,6 +42,8 @@ import reviewsReducer, { ReviewsState } from './reviews-slice'
 import reviewThreadsReducer, {
   ReviewThreadsState
 } from './review-threads-slice'
+import { signedOut } from './signed-out'
+import syncStatusReducer, { SyncStatusState } from './sync-status-slice'
 import tasksReducer, { TasksState } from './tasks-slice'
 
 export interface PreloadedState {
@@ -62,16 +63,9 @@ export interface PreloadedState {
   reviewerSuggestions?: ReviewerSuggestionsState
   reviews: ReviewsState
   reviewThreads: ReviewThreadsState
+  syncStatus?: SyncStatusState
   tasks?: TasksState
 }
-
-/**
- * Dispatched after the user signs out. Everything that came from GitHub is
- * dropped so the next account doesn't see it. Connected repositories (local
- * folders), drafts and pending review comments are the user's own unsent work
- * and survive sign-out.
- */
-export const signedOut = createAction('auth/signedOut')
 
 const appReducer = combineReducers({
   checks: checksReducer,
@@ -90,6 +84,7 @@ const appReducer = combineReducers({
   reviewerSuggestions: reviewerSuggestionsReducer,
   reviews: reviewsReducer,
   reviewThreads: reviewThreadsReducer,
+  syncStatus: syncStatusReducer,
   tasks: tasksReducer
 })
 

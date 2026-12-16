@@ -1,5 +1,10 @@
 import { ReactElement, useMemo } from 'react'
 import { Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+
+import { SyncStatusIndicator } from '@/app/components/SyncStatusIndicator'
+import { triggerSync } from '@/app/lib/api'
+import { useAppSelector } from '@/app/store/hooks'
 
 import { UpdateIndicator } from './components/UpdateIndicator'
 import { useCommandContext } from './commands/context'
@@ -16,6 +21,7 @@ export function AppFooter(): ReactElement {
   const { runningTasks } = useTasks()
   const { user } = useAuth()
   const { context } = useCommandContext()
+  const syncStatus = useAppSelector((state) => state.syncStatus)
 
   const currentTaskMessage = useMemo((): string | null => {
     const runningTask = runningTasks[0]
@@ -49,13 +55,10 @@ export function AppFooter(): ReactElement {
             <span className="truncate">{currentTaskMessage}</span>
           </>
         ) : (
-          <>
-            <span
-              aria-hidden
-              className="size-1.5 rounded-full bg-primary shrink-0"
-            />
-            <span className="truncate">Synchronized · pull requests</span>
-          </>
+          <SyncStatusIndicator
+            onRetry={retrySync}
+            status={syncStatus}
+          />
         )}
 
         {user?.login ? <span className="truncate">· {user.login}</span> : null}
@@ -70,4 +73,12 @@ export function AppFooter(): ReactElement {
       ) : null}
     </footer>
   )
+}
+
+// The manual sync shows its own progress task in the footer, and the status
+// the main process sends afterwards replaces the error.
+function retrySync(): void {
+  triggerSync().catch(() => {
+    toast.error("Couldn't start a sync. Try again in a moment.")
+  })
 }

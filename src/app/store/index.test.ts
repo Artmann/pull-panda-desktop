@@ -4,7 +4,8 @@ import { createPullRequest } from '@/app/pull-requests/tasks/__test-helpers__/fa
 
 import { connectedReposActions } from './connected-repos-slice'
 import { draftsActions } from './drafts-slice'
-import { createStore, signedOut } from '.'
+import { createStore } from '.'
+import { signedOut } from './signed-out'
 import { pullRequestsActions } from './pull-requests-slice'
 import { recentReviewersActions } from './recent-reviewers-slice'
 
@@ -31,7 +32,8 @@ describe('signedOut', () => {
     expect(store.getState()).toEqual({
       ...emptyState,
       connectedRepos: signedInState.connectedRepos,
-      drafts: { 'pr-1': 'Looks good' }
+      drafts: { 'pr-1': 'Looks good' },
+      syncStatus: { kind: 'signedOut' }
     })
   })
 })
