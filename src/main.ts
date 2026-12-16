@@ -48,6 +48,7 @@ import {
   setCachedUserLogin
 } from './main/send-resource-events'
 import { isGitHubUrl, openExternalUrl } from './main/external-url'
+import { showAppWindow } from './main/single-instance'
 import {
   parseRendererProductEvent,
   shutdownProductAnalytics,
@@ -105,6 +106,7 @@ import {
 // requests (a renderer reload) build fresh data instead of reusing it.
 let pendingBootstrap: Promise<BootstrapData> | null = null
 let mainWindow: BrowserWindow | null = null
+let isStartupComplete = false
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -135,6 +137,24 @@ if (!app.isPackaged) {
 }
 
 app.commandLine.appendSwitch('font-render-hinting', 'none')
+
+// Each instance keeps its own in-memory copy of the database and would
+// overwrite the other's database and API port files. A second launch quits
+// before opening either and hands focus to the window that is already open.
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+
+if (hasSingleInstanceLock) {
+  app.on('second-instance', () => {
+    showAppWindow({
+      canCreateWindow: isStartupComplete,
+      createWindow,
+      window: mainWindow
+    })
+  })
+} else {
+  console.log('Pull Panda is already running. Focusing the open window.')
+  app.quit()
+}
 
 // Registers an IPC handler whose invocation is recorded as a telemetry span, so
 // the time spent handling each renderer request shows up in the dashboard.
@@ -715,6 +735,10 @@ function pauseSyncForExpiredSession(): void {
 }
 
 app.on('ready', async () => {
+  if (!hasSingleInstanceLock) {
+    return
+  }
+
   // macOS shows the dock icon from the app bundle in packaged builds, but
   // unpackaged dev builds need it set explicitly.
   if (developmentIconPath && process.platform === 'darwin') {
@@ -733,6 +757,7 @@ app.on('ready', async () => {
   })
 
   createWindow()
+  isStartupComplete = true
 
   await startBackgroundSync(runtime)
 
@@ -908,7 +933,9 @@ setInterval(() => {
 let isShuttingDown = false
 
 app.on('before-quit', (event) => {
-  if (isShuttingDown) {
+  // A second instance never opened anything, and the cleanup below would
+  // delete the running instance's API port and secret files.
+  if (isShuttingDown || !hasSingleInstanceLock) {
     return
   }
 
