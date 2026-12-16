@@ -5,6 +5,7 @@ import { getLatestChecks } from '@/app/components/check-rollup'
 import type { MergeOptions } from '@/app/lib/api'
 import { firstPlainLine } from '@/app/lib/plain-text'
 import { useAppSelector } from '@/app/store/hooks'
+import { selectMergeOptions } from '@/app/store/merge-options-slice'
 import type { PullRequest } from '@/types/pull-request'
 import type {
   Check,
@@ -639,8 +640,8 @@ export function useDerivedTaskGroups(
     shallowEqual
   )
 
-  const mergeOptions = useAppSelector(
-    (state) => state.mergeOptions[pullRequestId] ?? null
+  const mergeOptions = useAppSelector((state) =>
+    selectMergeOptions(state, pullRequestId)
   )
 
   const { baseRefName, requestedReviewers, reviewDecision } = pullRequest

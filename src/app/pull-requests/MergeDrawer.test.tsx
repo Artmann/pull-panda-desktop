@@ -9,10 +9,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/app/components/ui/tooltip'
 import type { MergeOptions } from '@/app/lib/api'
 import { createStore } from '@/app/store'
-import { mergeOptionsActions } from '@/app/store/merge-options-slice'
+import {
+  mergeOptionsActions,
+  selectMergeOptions
+} from '@/app/store/merge-options-slice'
 import type { Check } from '@/types/pull-request-details'
 
-import { noMergeAutomation } from './__test-helpers__/merge-options-fixtures'
+import {
+  createMergeOptionsState,
+  noMergeAutomation
+} from './__test-helpers__/merge-options-fixtures'
 import { createMockPullRequest } from './__test-helpers__/pull-request-fixtures'
 import {
   getAllowedMergeMethods,
@@ -100,16 +106,20 @@ const blockedOptions: MergeOptions = {
 async function renderDrawer({
   checks = [],
   mergeOptions = mergeableOptions,
+  onRetryMergeOptions = vi.fn(),
   open = true
 }: {
   checks?: Check[]
   mergeOptions?: MergeOptions | null
+  onRetryMergeOptions?: () => void
   open?: boolean
 } = {}) {
   const pullRequest = createMockPullRequest({ baseRefName: 'main' })
   const store = createStore({
     checks: { items: checks },
-    mergeOptions: mergeOptions ? { 'pr-1': mergeOptions } : {},
+    mergeOptions: mergeOptions
+      ? createMergeOptionsState({ 'pr-1': mergeOptions })
+      : {},
     pullRequests: { initialized: true, items: [pullRequest] }
   } as never)
 
@@ -119,6 +129,7 @@ async function renderDrawer({
         <TooltipProvider>
           <MergeDrawer
             onClose={vi.fn()}
+            onRetryMergeOptions={onRetryMergeOptions}
             open={open}
             pullRequest={pullRequest}
           />
@@ -287,6 +298,33 @@ describe('MergeDrawer', () => {
   })
 })
 
+describe('MergeDrawer merge options errors', () => {
+  it('shows why merge options failed and retries on request', async () => {
+    const onRetryMergeOptions = vi.fn()
+    const store = await renderDrawer({ mergeOptions: null, onRetryMergeOptions })
+
+    await act(async () => {
+      store.dispatch(
+        mergeOptionsActions.setErrorForPullRequest({
+          message: 'GitHub is unavailable.',
+          pullRequestId: 'pr-1'
+        })
+      )
+    })
+
+    expect(screen.getByRole('alert').textContent).toEqual(
+      'Could not load merge options.GitHub is unavailable. Pull Panda will keep trying in the background.Retry'
+    )
+    expect(
+      screen.queryByText('Loading merge options...')
+    ).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(onRetryMergeOptions).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('MergeDrawer auto-merge and merge queue', () => {
   const autoMergeOptions: MergeOptions = {
     ...blockedOptions,
@@ -325,7 +363,7 @@ describe('MergeDrawer auto-merge and merge queue', () => {
       mergeMethod: 'squash',
       pullRequestId: 'pr-1'
     })
-    expect(store.getState().mergeOptions['pr-1']).toEqual(enabledOptions)
+    expect(selectMergeOptions(store.getState(), 'pr-1')).toEqual(enabledOptions)
     expect(
       screen.getByRole('button', { name: 'Disable auto-merge' })
     ).toBeInTheDocument()
@@ -358,7 +396,7 @@ describe('MergeDrawer auto-merge and merge queue', () => {
     )
 
     expect(mockDisableAutoMerge).toHaveBeenCalledWith('pr-1')
-    expect(store.getState().mergeOptions['pr-1']).toEqual(autoMergeOptions)
+    expect(selectMergeOptions(store.getState(), 'pr-1')).toEqual(autoMergeOptions)
   })
 
   it('adds a ready pull request to the merge queue instead of merging it', async () => {
@@ -375,7 +413,9 @@ describe('MergeDrawer auto-merge and merge queue', () => {
 
     expect(mockEnqueuePullRequest).toHaveBeenCalledWith('pr-1')
     expect(mockMergePullRequest).not.toHaveBeenCalled()
-    expect(store.getState().mergeOptions['pr-1']?.mergeQueueEntry).toEqual({
+    expect(
+      selectMergeOptions(store.getState(), 'pr-1')?.mergeQueueEntry
+    ).toEqual({
       enqueuedAt: expect.any(String),
       estimatedTimeToMerge: null,
       position: null,
@@ -392,7 +432,7 @@ describe('MergeDrawer auto-merge and merge queue', () => {
       screen.getByRole('button', { name: 'Add to merge queue' })
     )
 
-    expect(store.getState().mergeOptions['pr-1']).toEqual(queueOptions)
+    expect(selectMergeOptions(store.getState(), 'pr-1')).toEqual(queueOptions)
   })
 
   it('offers "Merge when ready" without a method when a queued branch is blocked', async () => {
@@ -440,7 +480,7 @@ describe('MergeDrawer auto-merge and merge queue', () => {
     )
 
     expect(mockDequeuePullRequest).toHaveBeenCalledWith('pr-1')
-    expect(store.getState().mergeOptions['pr-1']).toEqual(queueOptions)
+    expect(selectMergeOptions(store.getState(), 'pr-1')).toEqual(queueOptions)
   })
 })
 

@@ -41,6 +41,7 @@ import {
 } from '@/app/pull-requests/use-pull-request-actions'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
 import { mergeDrawerActions } from '@/app/store/merge-drawer-slice'
+import { selectMergeOptions } from '@/app/store/merge-options-slice'
 import type { PullRequest } from '@/types/pull-request'
 
 interface PullRequestFooterActionsProps {
@@ -64,8 +65,8 @@ export function PullRequestFooterActions({
   const overflowActions = usePullRequestActions(pullRequest)
   const review = usePendingReviewActions(pullRequest)
 
-  const mergeOptions = useAppSelector(
-    (state) => state.mergeOptions[pullRequest.id] ?? null
+  const mergeOptions = useAppSelector((state) =>
+    selectMergeOptions(state, pullRequest.id)
   )
 
   const isMergeDrawerOpen = useAppSelector(

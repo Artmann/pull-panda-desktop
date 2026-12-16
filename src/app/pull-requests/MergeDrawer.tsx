@@ -27,6 +27,10 @@ import {
   removePullRequestFromMergeQueue
 } from '@/app/pull-requests/pull-request-actions'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
+import {
+  selectMergeOptions,
+  selectMergeOptionsEntry
+} from '@/app/store/merge-options-slice'
 import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import type { MergeMethod } from '@/types/merge-requirements'
 import type { PullRequest } from '@/types/pull-request'
@@ -186,6 +190,7 @@ export function getMergeAction(
 
 interface MergeDrawerProps {
   onClose: () => void
+  onRetryMergeOptions: () => void
   open: boolean
   pullRequest: PullRequest
 }
@@ -197,11 +202,12 @@ interface MergeDrawerProps {
  */
 export const MergeDrawer = memo(function MergeDrawer({
   onClose,
+  onRetryMergeOptions,
   open,
   pullRequest
 }: MergeDrawerProps): ReactElement {
-  const mergeOptions = useAppSelector(
-    (state) => state.mergeOptions[pullRequest.id] ?? null
+  const mergeOptions = useAppSelector((state) =>
+    selectMergeOptions(state, pullRequest.id)
   )
 
   const commitCount = useAppSelector(
@@ -260,10 +266,10 @@ export const MergeDrawer = memo(function MergeDrawer({
             )}
           </>
         ) : (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Loading merge options...
-          </div>
+          <MergeOptionsPending
+            onRetry={onRetryMergeOptions}
+            pullRequestId={pullRequest.id}
+          />
         )}
       </SidePanelContent>
 
@@ -290,6 +296,67 @@ export const MergeDrawer = memo(function MergeDrawer({
     </SidePanel>
   )
 })
+
+/**
+ * Shown while merge options are missing: a spinner while they load, or the
+ * error with a Retry button when loading failed.
+ */
+function MergeOptionsPending({
+  onRetry,
+  pullRequestId
+}: {
+  onRetry: () => void
+  pullRequestId: string
+}): ReactElement {
+  const entry = useAppSelector((state) =>
+    selectMergeOptionsEntry(state, pullRequestId)
+  )
+
+  if (entry.status === 'error') {
+    return (
+      <MergeOptionsError
+        message={entry.message}
+        onRetry={onRetry}
+      />
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="size-4 animate-spin" />
+      Loading merge options...
+    </div>
+  )
+}
+
+function MergeOptionsError({
+  message,
+  onRetry
+}: {
+  message: string
+  onRetry: () => void
+}): ReactElement {
+  return (
+    <div
+      className="flex flex-col items-start gap-2 text-sm"
+      role="alert"
+    >
+      <p className="text-foreground">Could not load merge options.</p>
+
+      <p className="text-muted-foreground">
+        {message} Pull Panda will keep trying in the background.
+      </p>
+
+      <Button
+        onClick={onRetry}
+        size="sm"
+        variant="outline"
+      >
+        Retry
+      </Button>
+    </div>
+  )
+}
 
 function useMergeVerdict(
   pullRequest: PullRequest,
@@ -357,7 +424,9 @@ function useMergeSettings(
     chosenMethod !== null &&
     getAllowedMergeMethods(mergeOptions).includes(chosenMethod)
   const method =
-    defaultMethod !== null && isChosenMethodAllowed ? chosenMethod : defaultMethod
+    defaultMethod !== null && isChosenMethodAllowed
+      ? chosenMethod
+      : defaultMethod
 
   return {
     commitMessage: commitMessage ?? pullRequest.body ?? '',

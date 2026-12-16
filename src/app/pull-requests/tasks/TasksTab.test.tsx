@@ -16,6 +16,7 @@ import {
   createReviewFixture,
   createThread
 } from './__test-helpers__/factories'
+import { createMergeOptionsState } from '../__test-helpers__/merge-options-fixtures'
 import { TasksTab } from './TasksTab'
 
 vi.mock('./expansions/ThreadExpansion', () => ({
@@ -88,9 +89,9 @@ function buildPopulatedStore(): AppStore {
       ]
     },
     commits: { items: [] },
-    mergeOptions: {
+    mergeOptions: createMergeOptionsState({
       'pr-1': createMergeOptions({ mergeableState: 'clean' })
-    },
+    }),
     modifiedFiles: { items: [] },
     reactions: { byCommentId: {}, byReviewId: {} },
     reviewThreads: {
@@ -145,7 +146,7 @@ describe('TasksTab', () => {
       },
       comments: { items: [] },
       commits: { items: [] },
-      mergeOptions: { 'pr-1': createMergeOptions() },
+      mergeOptions: createMergeOptionsState({ 'pr-1': createMergeOptions() }),
       modifiedFiles: { items: [] },
       reactions: { byCommentId: {}, byReviewId: {} },
       reviewThreads: { items: [] },

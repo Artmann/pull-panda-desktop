@@ -9,7 +9,10 @@ import { toast } from 'sonner'
 
 import { Button } from '@/app/components/ui/button'
 import { syncPullRequestDetails, updatePullRequestBranch } from '@/app/lib/api'
-import { mergeOptionsActions } from '@/app/store/merge-options-slice'
+import {
+  mergeOptionsActions,
+  selectMergeOptions
+} from '@/app/store/merge-options-slice'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
 import type { PullRequest } from '@/types/pull-request'
 
@@ -24,8 +27,8 @@ export function BranchSyncActions({
   fullWidth = true,
   pullRequest
 }: BranchSyncActionsProps): ReactElement | null {
-  const mergeOptions = useAppSelector(
-    (state) => state.mergeOptions[pullRequest.id] ?? null
+  const mergeOptions = useAppSelector((state) =>
+    selectMergeOptions(state, pullRequest.id)
   )
 
   if (!mergeOptions) {

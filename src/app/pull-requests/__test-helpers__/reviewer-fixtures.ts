@@ -18,6 +18,8 @@ import type {
   Review
 } from '@/types/pull-request-details'
 
+import { createMergeOptionsState } from './merge-options-fixtures'
+
 const win = window as unknown as {
   electron?: { getApiConnection: () => Promise<null> }
 }
@@ -116,7 +118,9 @@ export function buildReviewerStoryStore(args?: {
     preloadedState: {
       checks: { items: options.checks },
       commits: { items: options.commits },
-      mergeOptions: { [options.pullRequest.id]: options.mergeOptions },
+      mergeOptions: createMergeOptionsState({
+        [options.pullRequest.id]: options.mergeOptions
+      }),
       modifiedFiles: { items: options.modifiedFiles },
       pullRequests: { initialized: true, items: [options.pullRequest] },
       recentReviewers: { byRepo: options.recents },

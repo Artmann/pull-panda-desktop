@@ -21,7 +21,10 @@ import { AppFooter } from './AppFooter'
 import { CommandContextProvider } from './commands/context'
 import { AuthProvider } from './lib/store/authContext'
 import { TasksProvider } from './lib/store/tasksContext'
-import { noMergeAutomation } from './pull-requests/__test-helpers__/merge-options-fixtures'
+import {
+  createMergeOptionsState,
+  noMergeAutomation
+} from './pull-requests/__test-helpers__/merge-options-fixtures'
 import { PullRequestNavigationProvider } from './pull-requests/PullRequestNavigationProvider'
 
 const win = window as unknown as {
@@ -90,7 +93,7 @@ function buildStore(tasks: Task[]) {
       },
       drafts: {},
       mergeDrawer: { openForPullRequestId: null },
-      mergeOptions: { 'pr-1': mergeableOptions },
+      mergeOptions: createMergeOptionsState({ 'pr-1': mergeableOptions }),
       pendingReviewComments: {},
       pendingReviews: {},
       pullRequests: { initialized: true, items: [mockPullRequest] },

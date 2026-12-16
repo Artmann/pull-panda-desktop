@@ -22,7 +22,10 @@ import pullRequestsReducer from '@/app/store/pull-requests-slice'
 
 import { createMockPullRequest } from './__test-helpers__/pull-request-fixtures'
 import { PullRequestFooterActions } from './PullRequestFooterActions'
-import { noMergeAutomation } from './__test-helpers__/merge-options-fixtures'
+import {
+  createMergeOptionsState,
+  noMergeAutomation
+} from './__test-helpers__/merge-options-fixtures'
 import { PullRequestNavigationProvider } from './PullRequestNavigationProvider'
 
 import { TooltipProvider } from '@/app/components/ui/tooltip'
@@ -77,7 +80,7 @@ function createTestStore({
       },
       drafts: {},
       mergeDrawer: { openForPullRequestId: null },
-      mergeOptions,
+      mergeOptions: createMergeOptionsState(mergeOptions),
       pendingReviewComments: {},
       pendingReviews,
       pullRequests: { initialized: true, items: [] }
