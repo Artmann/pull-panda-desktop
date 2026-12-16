@@ -39,7 +39,8 @@ win.auth = {
       id: 1,
       login: 'octocat',
       name: 'The Octocat'
-    })
+    }),
+  onSessionExpired: () => (): void => undefined
 }
 
 win.electron = {

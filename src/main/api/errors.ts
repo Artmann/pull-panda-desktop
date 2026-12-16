@@ -12,18 +12,13 @@ import type {
   PermissionError,
   PrimaryRateLimitError,
   SchemaDecodeError,
-  SecondaryRateLimitError
+  SecondaryRateLimitError,
+  UnauthenticatedError
 } from '../../sync/errors'
 
 export class ValidationError extends Data.TaggedError('ValidationError')<{
   readonly message: string
   readonly field?: string
-}> {}
-
-export class UnauthenticatedError extends Data.TaggedError(
-  'UnauthenticatedError'
-)<{
-  readonly message: string
 }> {}
 
 export class OctokitError extends Data.TaggedError('OctokitError')<{
@@ -133,6 +128,15 @@ const errorHandlers: ErrorHandlers = {
       400,
       error.field ? `${error.field}: ${error.message}` : error.message
     )
+}
+
+// True when GitHub rejected the stored token, as opposed to there being no
+// token at all, which just means the user hasn't signed in yet.
+export function isTokenRejected(error: RouteError): boolean {
+  return (
+    error._tag === 'UnauthenticatedError' ||
+    (error._tag === 'OctokitError' && error.status === 401)
+  )
 }
 
 export function errorToHttp(error: RouteError): HttpErrorResponse {

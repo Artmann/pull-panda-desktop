@@ -1,5 +1,6 @@
 import { RequestError } from '@octokit/request-error'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Effect, Either, Layer, Schema } from 'effect'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   ForbiddenError,
@@ -8,9 +9,26 @@ import {
   NotFoundError,
   PermissionError,
   PrimaryRateLimitError,
-  SecondaryRateLimitError
+  SecondaryRateLimitError,
+  UnauthenticatedError
 } from '../errors'
-import { classifyRestError } from './github-rest'
+import {
+  onSessionExpired,
+  resetSessionExpired
+} from '../../main/session-expiry'
+import { EtagStore } from './etag-store'
+import { classifyRestError, GitHubRest, GitHubRestLive } from './github-rest'
+import { RateLimitTracker } from './rate-limit-tracker'
+import { RequestBroker } from './request-broker'
+import { TokenProvider } from './token-provider'
+
+const octokitRequest = vi.hoisted(() => vi.fn())
+
+vi.mock('@octokit/rest', () => ({
+  Octokit: class {
+    request = octokitRequest
+  }
+}))
 
 const route = 'GET /repos/{owner}/{repo}/pulls'
 
@@ -117,6 +135,16 @@ describe('classifyRestError', () => {
     )
   })
 
+  it('classifies a 401 as an UnauthenticatedError', () => {
+    const error = makeRequestError('Bad credentials', 401)
+
+    const result = classifyRestError(error, route)
+
+    expect(result).toEqual(
+      new UnauthenticatedError({ message: 'Bad credentials' })
+    )
+  })
+
   it('classifies a 404 as a NotFoundError', () => {
     const error = makeRequestError('Not Found', 404)
 
@@ -178,5 +206,65 @@ describe('classifyRestError', () => {
     const result = classifyRestError(cause, route)
 
     expect(result).toEqual(new NetworkError({ route, cause }))
+  })
+})
+
+describe('GitHubRest', () => {
+  const dependencies = Layer.mergeAll(
+    Layer.succeed(EtagStore, {
+      get: () => Effect.die('not used'),
+      remove: () => Effect.void,
+      set: () => Effect.void
+    }),
+    Layer.succeed(RateLimitTracker, {
+      shouldPause: () => Effect.succeed(false),
+      updateFromHeaders: () => Effect.void,
+      waitUntilReset: () => Effect.void
+    } as unknown as RateLimitTracker['Type']),
+    Layer.succeed(RequestBroker, {
+      recordCost: () => Effect.void,
+      withSlot: (_kind: unknown, effect: unknown) => effect
+    } as unknown as RequestBroker['Type']),
+    Layer.succeed(TokenProvider, { getToken: Effect.succeed('revoked-token') })
+  )
+
+  const request = Effect.flatMap(GitHubRest, (rest) =>
+    rest.request('GET /user', {}, Schema.Unknown)
+  ).pipe(
+    Effect.either,
+    Effect.provide(GitHubRestLive),
+    Effect.provide(dependencies)
+  )
+
+  const listener = vi.fn()
+
+  beforeEach(() => {
+    octokitRequest.mockReset()
+    listener.mockReset()
+    resetSessionExpired()
+    onSessionExpired(listener)
+  })
+
+  it('reports an expired session once when several requests get a 401', async () => {
+    octokitRequest.mockRejectedValue(makeRequestError('Bad credentials', 401))
+
+    const results = await Effect.runPromise(
+      Effect.all([request, request, request], { concurrency: 'unbounded' })
+    )
+
+    expect(results).toEqual([
+      Either.left(new UnauthenticatedError({ message: 'Bad credentials' })),
+      Either.left(new UnauthenticatedError({ message: 'Bad credentials' })),
+      Either.left(new UnauthenticatedError({ message: 'Bad credentials' }))
+    ])
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not report an expired session for other errors', async () => {
+    octokitRequest.mockRejectedValue(makeRequestError('Not Found', 404))
+
+    await Effect.runPromise(request)
+
+    expect(listener).not.toHaveBeenCalled()
   })
 })

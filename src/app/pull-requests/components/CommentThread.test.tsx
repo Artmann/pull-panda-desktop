@@ -75,7 +75,8 @@ vi.stubGlobal('auth', {
   clearToken: vi.fn(),
   requestDeviceCode: vi.fn(),
   pollForToken: vi.fn(),
-  openUrl: vi.fn()
+  openUrl: vi.fn(),
+  onSessionExpired: vi.fn(() => vi.fn())
 })
 
 function createMockComment(overrides: Partial<Comment> = {}): Comment {

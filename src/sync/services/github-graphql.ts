@@ -8,8 +8,10 @@ import {
   PrimaryRateLimitError,
   SchemaDecodeError,
   SecondaryRateLimitError,
+  UnauthenticatedError,
   type GitHubTransportError
 } from '../errors'
+import { reportSessionExpired } from '../../main/session-expiry'
 import { retryTransport } from '../retry'
 import { RateLimitSchema } from '../schemas/github-graphql'
 import { parseResetSeconds, parseRetryAfterMs } from './rate-limit-headers'
@@ -92,6 +94,12 @@ export function classifyGraphQLError(
   }
 
   const status = statusOf(error)
+
+  if (status === 401) {
+    return new UnauthenticatedError({
+      message: messageOf(error) ?? 'Bad credentials'
+    })
+  }
 
   if (status === 429) {
     return new SecondaryRateLimitError({
@@ -196,6 +204,9 @@ export const GitHubGraphQLLive: Layer.Layer<
           /(?:query|mutation)\s+(\w+)/.exec(queryText)?.[1] ?? 'anonymous'
 
         return retryTransport(broker.withSlot('graphql', performRequest)).pipe(
+          Effect.tapErrorTag('UnauthenticatedError', () =>
+            Effect.sync(reportSessionExpired)
+          ),
           Effect.withSpan(`github.graphql ${operationName}`, {
             kind: 'client',
             attributes: {

@@ -6,7 +6,8 @@ import {
   HttpError,
   NetworkError,
   PrimaryRateLimitError,
-  SecondaryRateLimitError
+  SecondaryRateLimitError,
+  UnauthenticatedError
 } from '../errors'
 import { classifyGraphQLError } from './github-graphql'
 
@@ -105,6 +106,16 @@ describe('classifyGraphQLError', () => {
 
     expect(result).toEqual(
       new SecondaryRateLimitError({ kind: 'graphql', retryAfterMs: 30_000 })
+    )
+  })
+
+  it('classifies a 401 as an UnauthenticatedError', () => {
+    const error = { message: 'Bad credentials', status: 401 }
+
+    const result = classifyGraphQLError(error, query)
+
+    expect(result).toEqual(
+      new UnauthenticatedError({ message: 'Bad credentials' })
     )
   })
 

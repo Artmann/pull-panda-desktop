@@ -214,7 +214,8 @@ describe('App', () => {
         getUser: vi.fn().mockResolvedValue({
           login: 'testuser',
           avatarUrl: 'https://example.com/avatar.png'
-        })
+        }),
+        onSessionExpired: vi.fn(() => vi.fn())
       })
     })
 

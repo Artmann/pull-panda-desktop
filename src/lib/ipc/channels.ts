@@ -5,6 +5,7 @@ export const ipcChannels = {
   AuthOpenUrl: 'auth:open-url',
   AuthPollToken: 'auth:poll-token',
   AuthRequestDeviceCode: 'auth:request-device-code',
+  AuthSessionExpired: 'auth:session-expired',
   GetBootstrapData: 'get-bootstrap-data',
   GetSyncerStats: 'syncer:get-stats',
   GetTasks: 'tasks:get',
