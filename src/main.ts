@@ -82,6 +82,7 @@ import {
   stopUpdates
 } from './main/updates/service'
 import { startUsagePingScheduler } from './main/usage-ping'
+import { developmentUserDataPath } from './main/user-data-path'
 import {
   isUsageReportingEnabled,
   setUsageReportingEnabled
@@ -157,6 +158,10 @@ const developmentIconPath = app.isPackaged
 // tooltip and menu bar. Set it explicitly so dev matches the packaged name.
 if (!app.isPackaged) {
   app.setName('Pull Panda')
+
+  // Must run before anything reads userData and before the single-instance
+  // lock below, which is tied to the userData folder.
+  app.setPath('userData', developmentUserDataPath(app.getPath('appData')))
 }
 
 app.commandLine.appendSwitch('font-render-hinting', 'none')
