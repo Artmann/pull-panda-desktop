@@ -43,7 +43,11 @@ export function useVirtualList({
     const listElement = listElementRef.current
     const scrollElement = scrollElementRef.current
 
-    if (!listElement || !scrollElement) {
+    // A list in a hidden tab has no layout: it measures at the top of the
+    // viewport, which would give a margin that changes with every scroll and
+    // re-render the list each frame for nothing. Its real margin is measured
+    // when the tab is shown again and the resize observer fires.
+    if (!listElement || !scrollElement || listElement.offsetParent === null) {
       return
     }
 
