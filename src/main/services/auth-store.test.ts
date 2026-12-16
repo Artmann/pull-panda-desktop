@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { safeStorage } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AuthStore, AuthStoreLive } from './auth-store'
+import type { AuthStore } from './auth-store'
 
 const fsMocks = vi.hoisted(() => ({
   chmodSync: vi.fn(),
@@ -17,16 +17,22 @@ vi.mock('node:fs', () => ({ default: fsMocks }))
 
 const plainPath = path.join('', 'github-token.txt')
 
-const runWithStore = <A, E>(
+// The token is cached at module level, so every test loads a fresh copy of
+// the module to start from an empty cache.
+const runWithStore = async <A, E>(
   use: (store: AuthStore['Type']) => Effect.Effect<A, E>
-) =>
-  Effect.runPromise(
+) => {
+  const { AuthStore, AuthStoreLive } = await import('./auth-store')
+
+  return Effect.runPromise(
     Effect.flatMap(AuthStore, use).pipe(Effect.provide(AuthStoreLive))
   )
+}
 
 describe('AuthStore without safeStorage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.resetModules()
     vi.spyOn(safeStorage, 'isEncryptionAvailable').mockReturnValue(false)
   })
 
@@ -69,5 +75,44 @@ describe('AuthStore without safeStorage', () => {
     const token = await runWithStore((store) => store.load)
 
     expect(token).toEqual('secret-token')
+  })
+
+  it('reads the token from disk only once', async () => {
+    fsMocks.existsSync.mockImplementation(
+      (candidate: string) => candidate === plainPath
+    )
+    fsMocks.readFileSync.mockReturnValue('secret-token')
+
+    const tokens = await runWithStore((store) =>
+      Effect.all([store.load, store.load, store.load])
+    )
+
+    expect({
+      reads: fsMocks.readFileSync.mock.calls.length,
+      tokens
+    }).toEqual({
+      reads: 1,
+      tokens: ['secret-token', 'secret-token', 'secret-token']
+    })
+  })
+
+  it('serves the saved and cleared token without reading the disk', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    const tokens = await runWithStore((store) =>
+      Effect.gen(function* () {
+        yield* store.save('new-token')
+        const saved = yield* store.load
+        yield* store.clear
+        const cleared = yield* store.load
+
+        return [saved, cleared]
+      })
+    )
+
+    expect({
+      reads: fsMocks.readFileSync.mock.calls.length,
+      tokens
+    }).toEqual({ reads: 0, tokens: ['new-token', null] })
   })
 })

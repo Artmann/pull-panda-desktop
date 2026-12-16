@@ -1,38 +1,10 @@
 import { Context, Effect, Layer } from 'effect'
-import { app, safeStorage } from 'electron'
-import fs from 'node:fs'
-import path from 'node:path'
 
+import { clearToken, getTokenPath, loadToken, saveToken } from '../../auth'
 import { FileSystemError } from '../api/errors'
 
-// Owner read and write only. This matters most for the plain-text fallback
-// (Linux without a keyring), where file permissions are the only protection.
-const privateFileMode = 0o600
-
-function getEncryptedPath(): string {
-  return path.join(app.getPath('userData'), 'github-token.enc')
-}
-
-function getPlainPath(): string {
-  return path.join(app.getPath('userData'), 'github-token.txt')
-}
-
-function writePrivateFile(filePath: string, contents: string | Buffer): void {
-  fs.writeFileSync(filePath, contents, { mode: privateFileMode })
-
-  // `mode` only applies when the file is created, so tighten an existing one.
-  fs.chmodSync(filePath, privateFileMode)
-}
-
-// Older versions wrote the plain-text token readable by other users.
-function restrictExistingFile(filePath: string): void {
-  try {
-    fs.chmodSync(filePath, privateFileMode)
-  } catch (error) {
-    console.warn('Could not restrict token file permissions:', error)
-  }
-}
-
+// The Effect face of the token store in `src/auth`, which keeps the one
+// in-memory copy of the token that sync and the HTTP API read as well.
 export class AuthStore extends Context.Tag('main/AuthStore')<
   AuthStore,
   {
@@ -43,84 +15,26 @@ export class AuthStore extends Context.Tag('main/AuthStore')<
 >() {}
 
 export const AuthStoreLive: Layer.Layer<AuthStore> = Layer.succeed(AuthStore, {
-  load: Effect.suspend((): Effect.Effect<string | null, FileSystemError> => {
-    if (safeStorage.isEncryptionAvailable()) {
-      const encryptedPath = getEncryptedPath()
-
-      if (fs.existsSync(encryptedPath)) {
-        return Effect.try({
-          try: () => {
-            const encrypted = fs.readFileSync(encryptedPath)
-
-            return safeStorage.decryptString(encrypted)
-          },
-          catch: () => null as string | null
-        }).pipe(Effect.catchAll(() => Effect.succeed<string | null>(null)))
-      }
-    }
-
-    const plainPath = getPlainPath()
-
-    if (fs.existsSync(plainPath)) {
-      restrictExistingFile(plainPath)
-
-      return Effect.try({
-        try: () => fs.readFileSync(plainPath, 'utf-8').trim(),
-        catch: () => null as string | null
-      }).pipe(Effect.catchAll(() => Effect.succeed<string | null>(null)))
-    }
-
-    return Effect.succeed(null)
+  clear: Effect.try({
+    try: clearToken,
+    catch: (cause) =>
+      new FileSystemError({
+        cause,
+        operation: 'clear token',
+        path: getTokenPath()
+      })
   }),
+
+  load: Effect.sync(loadToken),
 
   save: (token: string) =>
     Effect.try({
-      try: () => {
-        if (safeStorage.isEncryptionAvailable()) {
-          const encrypted = safeStorage.encryptString(token)
-
-          writePrivateFile(getEncryptedPath(), encrypted)
-
-          const plainPath = getPlainPath()
-
-          if (fs.existsSync(plainPath)) {
-            fs.unlinkSync(plainPath)
-          }
-
-          return
-        }
-
-        console.warn('safeStorage not available, storing token in plain text')
-        writePrivateFile(getPlainPath(), token)
-      },
+      try: () => saveToken(token),
       catch: (cause) =>
         new FileSystemError({
+          cause,
           operation: 'save token',
-          path: safeStorage.isEncryptionAvailable()
-            ? getEncryptedPath()
-            : getPlainPath(),
-          cause
+          path: getTokenPath()
         })
-    }),
-
-  clear: Effect.try({
-    try: () => {
-      const encryptedPath = getEncryptedPath()
-      const plainPath = getPlainPath()
-
-      if (fs.existsSync(encryptedPath)) {
-        fs.unlinkSync(encryptedPath)
-      }
-
-      if (fs.existsSync(plainPath)) {
-        fs.unlinkSync(plainPath)
-      }
-    },
-    catch: (cause) =>
-      new FileSystemError({
-        operation: 'clear token',
-        path: getEncryptedPath(),
-        cause
-      })
-  })
+    })
 })
