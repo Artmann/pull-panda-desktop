@@ -4,6 +4,10 @@ import type { ReactElement } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
 import rehypeRaw from 'rehype-raw'
 import rehypeReact, { type Options as RehypeReactOptions } from 'rehype-react'
+import rehypeSanitize, {
+  defaultSchema,
+  type Options as SanitizeSchema
+} from 'rehype-sanitize'
 import remarkGemoji from 'remark-gemoji'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
@@ -44,6 +48,20 @@ const markdownComponents = {
   a: Link,
   input: MarkdownInput,
   pre: MarkdownCodeBlock
+}
+
+// Pull request bodies and comments are written by anyone who can open a pull
+// request, and the raw HTML in them is parsed by `rehype-raw`. Sanitise it the
+// way GitHub does (`defaultSchema` mirrors GitHub's rules), so scripts, event
+// handlers, forms, frames, meta refreshes and javascript: links never reach the
+// DOM. The only addition is the task index `rehypeNumberTaskCheckboxes` puts on
+// checkboxes, which `MarkdownInput` reads to make them clickable.
+const sanitizeSchema: SanitizeSchema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    input: [...(defaultSchema.attributes?.input ?? []), 'dataTaskIndex']
+  }
 }
 
 // Anything that changes the output has to be part of the cache key. Today that
@@ -115,6 +133,7 @@ function parseMarkdown(content: string, path?: string): ReactElement | null {
       // Before `rehypeRaw`, so checkboxes written as raw HTML are not counted.
       .use(rehypeNumberTaskCheckboxes)
       .use(rehypeRaw)
+      .use(rehypeSanitize, sanitizeSchema)
       .use(rehypeDetectLanguageFromPath(path))
       .use(rehypeReact, {
         Fragment: jsxRuntime.Fragment,
