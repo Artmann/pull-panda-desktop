@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, act } from '@testing-library/react'
+import { render, screen, act, fireEvent } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { configureStore } from '@reduxjs/toolkit'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 
 import type { PullRequest } from '@/types/pull-request'
@@ -153,6 +153,8 @@ function renderWithProviders(
           <AuthProvider>
             <MemoryRouter initialEntries={[`/pr/${pullRequestId}`]}>
               <PullRequestNavigationProvider>
+                <Link to="/pr/pr-2">Open second pull request</Link>
+
                 <Routes>
                   <Route
                     element={<PullRequestPage />}
@@ -321,5 +323,33 @@ describe('PullRequestPage', () => {
 
       expect(countBadges).toHaveLength(0)
     })
+  })
+
+  it('leaves edit mode when you switch to another pull request', async () => {
+    const store = createTestStore({
+      pullRequests: [
+        createMockPullRequest({ id: 'pr-1', title: 'First pull request' }),
+        createMockPullRequest({ id: 'pr-2', title: 'Second pull request' })
+      ]
+    })
+
+    await act(async () => {
+      renderWithProviders('pr-1', { store })
+    })
+
+    fireEvent.click(screen.getByRole('heading', { name: 'First pull request' }))
+
+    expect(screen.getByLabelText('Pull request title')).toEqual(
+      screen.getByDisplayValue('First pull request')
+    )
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('Open second pull request'))
+    })
+
+    expect(screen.queryByLabelText('Pull request title')).toEqual(null)
+    expect(
+      screen.getByRole('heading', { name: 'Second pull request' })
+    ).toBeTruthy()
   })
 })
