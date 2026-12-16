@@ -22,7 +22,10 @@ import pullRequestsReducer, {
 import type { Check } from '@/types/pull-request-details'
 import type { PullRequest } from '@/types/pull-request'
 
-import { createMockPullRequest } from '../__test-helpers__/pull-request-fixtures'
+import {
+  createMockCheck,
+  createMockPullRequest
+} from '../__test-helpers__/pull-request-fixtures'
 import { PullRequestNavigationProvider } from '../PullRequestNavigationProvider'
 import { PullRequestSidebar } from './PullRequestSidebar'
 import { departureDurationMs } from './use-departing-rows'
@@ -160,6 +163,39 @@ describe('PullRequestSidebar', () => {
     ).not.toBeInTheDocument()
 
     expect(within(sidebar()).getByText('3 pull requests')).toBeInTheDocument()
+  })
+
+  it('shows checks as passing once a failed check has passed on a re-run', () => {
+    renderSidebar({
+      checks: [
+        createMockCheck({
+          conclusion: 'failure',
+          id: 'check-failed',
+          name: 'build',
+          pullRequestId: 'pr-a',
+          syncedAt: '2024-01-01T00:00:00Z'
+        }),
+        createMockCheck({
+          conclusion: 'success',
+          id: 'check-rerun',
+          name: 'build',
+          pullRequestId: 'pr-a',
+          syncedAt: '2024-01-01T00:10:00Z'
+        })
+      ]
+    })
+
+    const row = within(sidebar())
+      .getByText('Needs your review')
+      .closest('button')
+
+    if (!row) {
+      throw new Error('No row for pr-a')
+    }
+
+    expect(
+      within(row).getByLabelText('All checks have passed')
+    ).toBeInTheDocument()
   })
 
   it('navigates to a pull request when its row is clicked', async () => {
