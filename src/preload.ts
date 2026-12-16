@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 import { ipcChannels } from './lib/ipc/channels'
 import type { UpdateStatus } from './lib/updates'
+import type { ApiConnection } from './main/api/server'
 import type { BootstrapData } from './main/bootstrap'
 import type {
   LogRecord,
@@ -19,8 +20,8 @@ import type { MonitoringData } from './types/syncer-monitoring'
 import type { Task, TaskUpdateEvent } from './types/task'
 
 const electronApi = {
-  getApiPort: (): Promise<number | null> =>
-    ipcRenderer.invoke(ipcChannels.ApiGetPort),
+  getApiConnection: (): Promise<ApiConnection | null> =>
+    ipcRenderer.invoke(ipcChannels.ApiGetConnection),
 
   getBootstrapData: (): Promise<BootstrapData | null> =>
     ipcRenderer.invoke(ipcChannels.GetBootstrapData),

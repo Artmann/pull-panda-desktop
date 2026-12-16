@@ -19,11 +19,11 @@ import type {
 } from '@/types/pull-request-details'
 
 const win = window as unknown as {
-  electron?: { getApiPort: () => Promise<number | null> }
+  electron?: { getApiConnection: () => Promise<null> }
 }
 
 if (!win.electron) {
-  win.electron = { getApiPort: () => Promise.resolve(null) }
+  win.electron = { getApiConnection: () => Promise.resolve(null) }
 }
 
 export const reviewerStoryPullRequest: PullRequest = {

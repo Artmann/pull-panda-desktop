@@ -24,11 +24,11 @@ import { PullRequestFooterActions } from './PullRequestFooterActions'
 import { PullRequestNavigationProvider } from './PullRequestNavigationProvider'
 
 const win = window as unknown as {
-  electron?: { getApiPort: () => Promise<number | null> }
+  electron?: { getApiConnection: () => Promise<null> }
 }
 
 if (!win.electron) {
-  win.electron = { getApiPort: () => Promise.resolve(null) }
+  win.electron = { getApiConnection: () => Promise.resolve(null) }
 }
 
 const mockPullRequest = createMockPullRequest({

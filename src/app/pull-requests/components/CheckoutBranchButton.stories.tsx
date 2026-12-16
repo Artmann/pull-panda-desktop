@@ -8,11 +8,11 @@ import type { PullRequest } from '@/types/pull-request'
 import { CheckoutBranchButton } from './CheckoutBranchButton'
 
 const win = window as unknown as {
-  electron?: { getApiPort: () => Promise<number | null> }
+  electron?: { getApiConnection: () => Promise<null> }
 }
 
 if (!win.electron) {
-  win.electron = { getApiPort: () => Promise.resolve(null) }
+  win.electron = { getApiConnection: () => Promise.resolve(null) }
 }
 
 function buildStore(connectedFullName?: string) {
