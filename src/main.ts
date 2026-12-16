@@ -7,6 +7,7 @@ import {
   screen,
   type IpcMainInvokeEvent
 } from 'electron'
+import { sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 import started from 'electron-squirrel-startup'
 import path from 'node:path'
@@ -18,7 +19,6 @@ import {
   initializeDatabase,
   saveDatabase
 } from './database'
-import { pullRequests } from './database/schema'
 import { ipcChannels } from './lib/ipc/channels'
 import {
   getApiConnection,
@@ -31,6 +31,11 @@ import {
   type BootstrapData,
   loadPullRequestList
 } from './main/bootstrap'
+import { startDatabasePruning } from './main/database-pruning'
+import {
+  type DetailSyncCandidate,
+  loadDetailSyncCandidates
+} from './main/detail-sync-candidates'
 import {
   ListSyncScheduler,
   type RateLimitBudget,
@@ -41,7 +46,6 @@ import {
   parseReportingEnabled
 } from './main/ipc-arguments'
 import { installNavigationGuards } from './main/navigation-guard'
-import { needsSync, syncPriority } from './main/needs-sync'
 import { installProcessErrorHandlers, runStartup } from './main/process-errors'
 import { isSessionExpired, onSessionExpired } from './main/session-expiry'
 import {
@@ -78,6 +82,7 @@ import {
   setUsageReportingEnabled
 } from './main/usage-settings'
 import { clearGitHubData } from './sync/operations/clear-github-data'
+import { pruneDatabase } from './sync/operations/prune-database'
 import { deletePullRequestData } from './sync/operations/delete-pull-request'
 import {
   syncPullRequests,
@@ -442,10 +447,8 @@ function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : 'Unknown error'
 }
 
-type PullRequestRow = typeof pullRequests.$inferSelect
-
 async function syncOnePullRequestDetail(
-  pullRequest: PullRequestRow,
+  pullRequest: DetailSyncCandidate,
   currentUserLogin: string | undefined,
   deletedPullRequestIds: string[],
   errors: string[]
@@ -485,7 +488,8 @@ async function syncOnePullRequestDetail(
   }
 }
 
-// If any PRs were deleted, send the updated list to the renderer.
+// If any PRs were deleted (gone from GitHub or pruned), send the updated list
+// to the renderer.
 async function notifyDeletedPullRequests(
   deletedPullRequestIds: string[]
 ): Promise<void> {
@@ -495,9 +499,7 @@ async function notifyDeletedPullRequests(
 
   await notifyPullRequestList()
 
-  console.log(
-    `Removed ${deletedPullRequestIds.length} inaccessible PRs from the list`
-  )
+  console.log(`Removed ${deletedPullRequestIds.length} PRs from the list`)
 }
 
 // Reads the current GitHub budget for one API. Returns null when nothing is
@@ -522,21 +524,6 @@ async function readBudget(kind: RequestKind): Promise<RateLimitBudget | null> {
 
 function isBudgetLow(budget: RateLimitBudget | null): boolean {
   return budget !== null && budget.remaining < budget.limit * 0.1
-}
-
-// PRs due for a details sync, most urgent first. When the REST budget is
-// nearly spent, only PRs that have never been synced (new ones) go ahead.
-function loadDetailSyncCandidates(
-  activePullRequestIds: Set<string>,
-  onlyNew: boolean
-): PullRequestRow[] {
-  return getDatabase()
-    .select()
-    .from(pullRequests)
-    .all()
-    .filter((row) => needsSync(row, activePullRequestIds))
-    .filter((row) => !onlyNew || syncPriority(row) === 0)
-    .sort((a, b) => syncPriority(a) - syncPriority(b))
 }
 
 let detailSyncInFlight = false
@@ -572,6 +559,7 @@ async function runDetailSyncPass(): Promise<void> {
 
   const restBudget = await readBudget('rest')
   const candidates = loadDetailSyncCandidates(
+    getDatabase(),
     activePullRequestIds,
     isBudgetLow(restBudget)
   )
@@ -796,7 +784,32 @@ async function startApp(): Promise<void> {
   await startBackgroundSync(runtime)
 
   startUsagePingScheduler()
+  startDatabasePruning(pruneStoredData)
   startProductAnalytics()
+}
+
+// Removes pull requests the user no longer sees and old soft-deleted rows,
+// then compacts the file so the space is actually given back.
+async function pruneStoredData(): Promise<void> {
+  const runtime = getAppRuntime()
+  const result = await runtime.runPromise(
+    Effect.gen(function* () {
+      const syncer = yield* BackgroundSyncer
+      const activePullRequestIds = yield* syncer.getActivePullRequestIds
+
+      return yield* pruneDatabase({ activePullRequestIds, now: Date.now() })
+    })
+  )
+
+  if (
+    result.deletedPullRequestIds.length > 0 ||
+    result.softDeletedRowsRemoved > 0
+  ) {
+    getDatabase().run(sql.raw('VACUUM'))
+    saveDatabase()
+  }
+
+  await notifyDeletedPullRequests(result.deletedPullRequestIds)
 }
 
 app.on('ready', () => {

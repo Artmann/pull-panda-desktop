@@ -1,0 +1,1 @@
+CREATE INDEX `pull_requests_state_idx` ON `pull_requests` (`state`);

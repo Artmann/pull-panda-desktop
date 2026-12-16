@@ -127,6 +127,13 @@
       "when": 1797421280908,
       "tag": "0017_pull_request_details_updated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797422863325,
+      "tag": "0018_pull_requests_state_index",
+      "breakpoints": true
     }
   ]
 }
