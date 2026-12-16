@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import { eq } from 'drizzle-orm'
 import { graphql } from '@octokit/graphql'
 import { Octokit, type RestEndpointMethodTypes } from '@octokit/rest'
@@ -1576,17 +1576,21 @@ const applyReviewerMutation = (
           status: 500
         })
       }
-    }).pipe(Effect.catchAll(() => Effect.succeed<RequestedReviewer[]>([])))
+    }).pipe(Effect.option)
 
-    yield* database.use(`reviewers.${mode}.update`, (db) => {
-      db.update(pullRequests)
-        .set({
-          requestedReviewers: JSON.stringify(updatedReviewers),
-          syncedAt: new Date().toISOString()
-        })
-        .where(eq(pullRequests.id, input.pullRequestId))
-        .run()
-    })
+    // When the refresh fails we don't know the reviewers, so keep the stored
+    // list rather than wiping it; the next sync brings it up to date.
+    if (Option.isSome(updatedReviewers)) {
+      yield* database.use(`reviewers.${mode}.update`, (db) => {
+        db.update(pullRequests)
+          .set({
+            requestedReviewers: JSON.stringify(updatedReviewers.value),
+            syncedAt: new Date().toISOString()
+          })
+          .where(eq(pullRequests.id, input.pullRequestId))
+          .run()
+      })
+    }
 
     const updated = yield* Effect.promise(() =>
       getPullRequest(input.pullRequestId)
