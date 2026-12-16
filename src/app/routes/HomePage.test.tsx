@@ -145,7 +145,10 @@ describe('HomePage', () => {
 
   describe('summary', () => {
     it('shows a loading state instead of "nothing open" before the first sync', () => {
-      const store = createTestStore([], false, { kind: 'syncing' })
+      const store = createTestStore([], false, {
+        kind: 'syncing',
+        lastSyncedAt: null
+      })
 
       renderWithProviders(<HomePage />, { store })
 
@@ -160,6 +163,7 @@ describe('HomePage', () => {
     it('shows the sync error while the list has never loaded', () => {
       const store = createTestStore([], false, {
         kind: 'error',
+        lastSyncedAt: null,
         message: "Can't reach GitHub. Check your internet connection.",
         since: 0
       })

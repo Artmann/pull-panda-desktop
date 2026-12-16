@@ -173,6 +173,7 @@ export const SyncFailing: Story = {
   render: () =>
     renderFooter('/', [], {
       kind: 'error',
+      lastSyncedAt: null,
       message: "Can't reach GitHub. Check your internet connection.",
       since: Date.UTC(2026, 0, 1, 9, 30)
     })

@@ -47,10 +47,10 @@ function renderFooter() {
 }
 
 describe('AppFooter', () => {
-  it('shows the synchronized state by default', () => {
+  it('shows that the first sync is under way by default', () => {
     renderFooter()
 
-    expect(screen.getByText('Synchronized · pull requests')).toBeTruthy()
+    expect(screen.getByText('Syncing pull requests…')).toBeTruthy()
   })
 
   it('shows a sync error from the main process and retries it', () => {
@@ -61,7 +61,12 @@ describe('AppFooter', () => {
     act(() => {
       store.dispatch(
         resourceEventToAction({
-          data: { kind: 'error', message: 'GitHub denied access.', since: 0 },
+          data: {
+            kind: 'error',
+            lastSyncedAt: null,
+            message: 'GitHub denied access.',
+            since: 0
+          },
           type: 'sync-status'
         })
       )
@@ -80,7 +85,12 @@ describe('AppFooter', () => {
     act(() => {
       store.dispatch(
         resourceEventToAction({
-          data: { kind: 'error', message: 'GitHub denied access.', since: 0 },
+          data: {
+            kind: 'error',
+            lastSyncedAt: null,
+            message: 'GitHub denied access.',
+            since: 0
+          },
           type: 'sync-status'
         })
       )

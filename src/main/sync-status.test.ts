@@ -39,7 +39,10 @@ describe('deriveSyncStatus', () => {
   it('is syncing while a run is in progress', () => {
     const state = reduceAll([{ type: 'signedIn' }, { type: 'started' }])
 
-    expect(deriveSyncStatus(state, 0)).toEqual({ kind: 'syncing' })
+    expect(deriveSyncStatus(state, 0)).toEqual({
+      kind: 'syncing',
+      lastSyncedAt: null
+    })
   })
 
   it('is idle with the last sync time after a successful run', () => {
@@ -52,6 +55,34 @@ describe('deriveSyncStatus', () => {
     expect(deriveSyncStatus(state, 2000)).toEqual({
       kind: 'idle',
       lastSyncedAt: 1000
+    })
+  })
+
+  it('keeps the last sync time while syncing again and after a failure', () => {
+    const synced = reduceAll([
+      { type: 'signedIn' },
+      { at: 1000, type: 'succeeded' },
+      { type: 'started' }
+    ])
+
+    const failed = reduceSyncStatus(synced, {
+      at: 2000,
+      message: 'GitHub denied access.',
+      transient: false,
+      type: 'failed'
+    })
+
+    expect({
+      failed: deriveSyncStatus(failed, 3000),
+      syncing: deriveSyncStatus(synced, 1500)
+    }).toEqual({
+      failed: {
+        kind: 'error',
+        lastSyncedAt: 1000,
+        message: 'GitHub denied access.',
+        since: 2000
+      },
+      syncing: { kind: 'syncing', lastSyncedAt: 1000 }
     })
   })
 
@@ -71,6 +102,7 @@ describe('deriveSyncStatus', () => {
 
     expect(deriveSyncStatus(thrice, 3000)).toEqual({
       kind: 'error',
+      lastSyncedAt: null,
       message: "Can't reach GitHub.",
       since: 3000
     })
@@ -86,6 +118,7 @@ describe('deriveSyncStatus', () => {
 
     expect(deriveSyncStatus(state, 3000)).toEqual({
       kind: 'error',
+      lastSyncedAt: null,
       message: 'Denied again',
       since: 1000
     })
@@ -100,6 +133,7 @@ describe('deriveSyncStatus', () => {
 
     expect(deriveSyncStatus(state, 2000)).toEqual({
       kind: 'error',
+      lastSyncedAt: null,
       message: 'Denied',
       since: 1000
     })
@@ -133,6 +167,7 @@ describe('deriveSyncStatus', () => {
     })
     expect(deriveSyncStatus(state, 6000)).toEqual({
       kind: 'error',
+      lastSyncedAt: null,
       message: 'Denied',
       since: 1000
     })
@@ -256,7 +291,7 @@ describe('createSyncStatusReporter', () => {
 
     expect(send.mock.calls).toEqual([
       [{ kind: 'idle', lastSyncedAt: null }],
-      [{ kind: 'syncing' }],
+      [{ kind: 'syncing', lastSyncedAt: null }],
       [{ kind: 'idle', lastSyncedAt: 100 }],
       [{ kind: 'idle', lastSyncedAt: 100 }]
     ])

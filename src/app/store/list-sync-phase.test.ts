@@ -26,7 +26,9 @@ describe('selectListSyncPhase', () => {
   it('is syncing for the first time while the first sync runs', () => {
     const store = createTestStore()
 
-    store.dispatch(syncStatusActions.setStatus({ kind: 'syncing' }))
+    store.dispatch(
+      syncStatusActions.setStatus({ kind: 'syncing', lastSyncedAt: null })
+    )
 
     expect(selectListSyncPhase(store.getState())).toEqual('syncing-first-time')
   })
@@ -34,7 +36,9 @@ describe('selectListSyncPhase', () => {
   it('is ready once a sync succeeds, even when nothing is open', () => {
     const store = createTestStore()
 
-    store.dispatch(syncStatusActions.setStatus({ kind: 'syncing' }))
+    store.dispatch(
+      syncStatusActions.setStatus({ kind: 'syncing', lastSyncedAt: null })
+    )
     store.dispatch(
       syncStatusActions.setStatus({ kind: 'idle', lastSyncedAt: 1000 })
     )
@@ -56,7 +60,9 @@ describe('selectListSyncPhase', () => {
     store.dispatch(
       syncStatusActions.setStatus({ kind: 'idle', lastSyncedAt: 1000 })
     )
-    store.dispatch(syncStatusActions.setStatus({ kind: 'syncing' }))
+    store.dispatch(
+      syncStatusActions.setStatus({ kind: 'syncing', lastSyncedAt: null })
+    )
 
     expect(selectListSyncPhase(store.getState())).toEqual('ready')
   })
@@ -79,6 +85,7 @@ describe('selectFirstSyncError', () => {
     store.dispatch(
       syncStatusActions.setStatus({
         kind: 'error',
+        lastSyncedAt: null,
         message: 'GitHub rate limit reached.',
         since: 1000
       })
@@ -98,6 +105,7 @@ describe('selectFirstSyncError', () => {
     store.dispatch(
       syncStatusActions.setStatus({
         kind: 'error',
+        lastSyncedAt: null,
         message: 'GitHub rate limit reached.',
         since: 2000
       })

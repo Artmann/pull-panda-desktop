@@ -105,11 +105,11 @@ export function deriveSyncStatus(
   }
 
   if (state.error) {
-    return { kind: 'error', ...state.error }
+    return { kind: 'error', lastSyncedAt: state.lastSyncedAt, ...state.error }
   }
 
   if (state.syncing) {
-    return { kind: 'syncing' }
+    return { kind: 'syncing', lastSyncedAt: state.lastSyncedAt }
   }
 
   return { kind: 'idle', lastSyncedAt: state.lastSyncedAt }
