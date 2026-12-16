@@ -217,11 +217,11 @@ describe('GitHubRest', () => {
       set: () => Effect.void
     }),
     Layer.succeed(RateLimitTracker, {
-      shouldPause: () => Effect.succeed(false),
-      updateFromHeaders: () => Effect.void,
-      waitUntilReset: () => Effect.void
+      lowBudgetResumeAt: () => Effect.succeed(null),
+      updateFromHeaders: () => Effect.void
     } as unknown as RateLimitTracker['Type']),
     Layer.succeed(RequestBroker, {
+      pauseUntil: () => Effect.void,
       recordCost: () => Effect.void,
       withSlot: (_kind: unknown, effect: unknown) => effect
     } as unknown as RequestBroker['Type']),
@@ -283,11 +283,11 @@ describe('GitHubRest ETags', () => {
           })
       }),
       Layer.succeed(RateLimitTracker, {
-        shouldPause: () => Effect.succeed(false),
-        updateFromHeaders: () => Effect.void,
-        waitUntilReset: () => Effect.void
+        lowBudgetResumeAt: () => Effect.succeed(null),
+        updateFromHeaders: () => Effect.void
       } as unknown as RateLimitTracker['Type']),
       Layer.succeed(RequestBroker, {
+        pauseUntil: () => Effect.void,
         recordCost: () => Effect.void,
         withSlot: (_kind: unknown, effect: unknown) => effect
       } as unknown as RequestBroker['Type']),

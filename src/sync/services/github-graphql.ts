@@ -13,11 +13,11 @@ import {
   type GraphQLErrorEntry
 } from '../errors'
 import { reportSessionExpired } from '../../main/session-expiry'
-import { retryTransport } from '../retry'
 import { RateLimitSchema } from '../schemas/github-graphql'
 import { parseResetSeconds, parseRetryAfterMs } from './rate-limit-headers'
 import { RateLimitTracker } from './rate-limit-tracker'
-import { RequestBroker } from './request-broker'
+import { brokeredRequest } from './brokered-request'
+import { RequestBroker, type RequestPriority } from './request-broker'
 import { TokenProvider } from './token-provider'
 
 type GraphQLApi = typeof graphql
@@ -67,17 +67,68 @@ function errorEntryOf(entry: {
   }
 }
 
+function isSecondaryRateLimitMessage(messageLower: string): boolean {
+  return (
+    messageLower.includes('secondary rate limit') ||
+    messageLower.includes('abuse detection')
+  )
+}
+
+// GitHub reports secondary rate limits as a 403 (with a "secondary rate limit"
+// message and usually a retry-after header) or a 429, and an exhausted primary
+// limit as a 403 with `x-ratelimit-remaining: 0`.
+function classifyRateLimitStatus(
+  error: unknown,
+  status: number | undefined
+): GitHubTransportError | null {
+  if (status !== 403 && status !== 429) {
+    return null
+  }
+
+  const headers = responseHeadersOf(error)
+  const messageLower = messageOf(error)?.toLowerCase() ?? ''
+
+  if (
+    status === 429 ||
+    isSecondaryRateLimitMessage(messageLower) ||
+    headers['retry-after'] !== undefined
+  ) {
+    return new SecondaryRateLimitError({
+      kind: 'graphql',
+      retryAfterMs: parseRetryAfterMs(headers['retry-after'])
+    })
+  }
+
+  if (
+    headers['x-ratelimit-remaining'] === '0' ||
+    messageLower.includes('rate limit')
+  ) {
+    return new PrimaryRateLimitError({
+      kind: 'graphql',
+      resetAt: parseResetSeconds(headers['x-ratelimit-reset'])
+    })
+  }
+
+  return null
+}
+
 function classifyGraphQLResponseError(
   error: GraphqlResponseError<unknown>,
   query: string
 ): GitHubTransportError {
   const headers = error.headers ?? {}
   const messageLower = error.message?.toLowerCase() ?? ''
-  const isRateLimit =
-    messageLower.includes('api rate limit exceeded') ||
-    messageLower.includes('rate limit')
 
-  if (isRateLimit) {
+  // 'rate limit' is a substring of 'secondary rate limit', so the secondary
+  // check has to come first.
+  if (isSecondaryRateLimitMessage(messageLower)) {
+    return new SecondaryRateLimitError({
+      kind: 'graphql',
+      retryAfterMs: parseRetryAfterMs(headers['retry-after'])
+    })
+  }
+
+  if (messageLower.includes('rate limit')) {
     return new PrimaryRateLimitError({
       kind: 'graphql',
       resetAt: parseResetSeconds(headers['x-ratelimit-reset'])
@@ -115,11 +166,10 @@ export function classifyGraphQLError(
     })
   }
 
-  if (status === 429) {
-    return new SecondaryRateLimitError({
-      kind: 'graphql',
-      retryAfterMs: parseRetryAfterMs(responseHeadersOf(error)['retry-after'])
-    })
+  const rateLimitError = classifyRateLimitStatus(error, status)
+
+  if (rateLimitError) {
+    return rateLimitError
   }
 
   if (typeof status === 'number') {
@@ -133,13 +183,18 @@ export function classifyGraphQLError(
   return new NetworkError({ route: 'graphql', cause: error })
 }
 
+interface GraphQLQueryOptions {
+  readonly priority?: RequestPriority
+}
+
 export class GitHubGraphQL extends Context.Tag('sync/GitHubGraphQL')<
   GitHubGraphQL,
   {
     readonly query: <A, I>(
       query: string,
       variables: Record<string, unknown>,
-      schema: Schema.Schema<A, I>
+      schema: Schema.Schema<A, I>,
+      options?: GraphQLQueryOptions
     ) => Effect.Effect<A, GitHubTransportError>
   }
 >() {}
@@ -169,17 +224,13 @@ export const GitHubGraphQLLive: Layer.Layer<
       query: <A, I>(
         queryText: string,
         variables: Record<string, unknown>,
-        schema: Schema.Schema<A, I>
+        schema: Schema.Schema<A, I>,
+        options?: GraphQLQueryOptions
       ) => {
         const decodeBody = Schema.decodeUnknown(schema)
 
         const performRequest = Effect.gen(function* () {
           const token = yield* tokenProvider.getToken
-
-          yield* Effect.if(tracker.shouldPause('graphql'), {
-            onTrue: () => tracker.waitUntilReset('graphql'),
-            onFalse: () => Effect.void
-          })
 
           const client = getClient(token)
 
@@ -217,7 +268,12 @@ export const GitHubGraphQLLive: Layer.Layer<
         const operationName =
           /(?:query|mutation)\s+(\w+)/.exec(queryText)?.[1] ?? 'anonymous'
 
-        return retryTransport(broker.withSlot('graphql', performRequest)).pipe(
+        return brokeredRequest(performRequest, {
+          broker,
+          kind: 'graphql',
+          priority: options?.priority ?? 'background',
+          tracker
+        }).pipe(
           Effect.tapErrorTag('UnauthenticatedError', () =>
             Effect.sync(reportSessionExpired)
           ),
