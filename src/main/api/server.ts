@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import http, { IncomingMessage, Server, ServerResponse } from 'node:http'
+import http, { Server } from 'node:http'
 import path from 'node:path'
 import { AddressInfo } from 'node:net'
 
@@ -16,6 +16,7 @@ import {
 } from '../../telemetry/span'
 import { type AppEnv } from './effect-handler'
 import { getApiMainWindow, setApiMainWindow } from './main-window-ref'
+import { createNodeRequestHandler } from './node-adapter'
 import {
   createApiSecret,
   hasValidBearerToken,
@@ -185,54 +186,10 @@ export function startApiServer({
 
     try {
       server = http.createServer(
-        async (request: IncomingMessage, response: ServerResponse) => {
-          // Checked before anything else so a DNS-rebound page (whose Host is
-          // its own domain) never reaches the routes.
-          if (!isAllowedHost(request.headers.host, listeningPort)) {
-            response.statusCode = 421
-            response.end('Misdirected request')
-
-            return
-          }
-
-          const url = `http://localhost${request.url}`
-          const headers = new Headers()
-
-          for (const [key, value] of Object.entries(request.headers)) {
-            if (value) {
-              headers.set(key, Array.isArray(value) ? value.join(', ') : value)
-            }
-          }
-
-          let body: BodyInit | undefined
-
-          if (request.method !== 'GET' && request.method !== 'HEAD') {
-            const buffer = await new Promise<Buffer>((resolve) => {
-              const chunks: Buffer[] = []
-              request.on('data', (chunk) => chunks.push(chunk))
-              request.on('end', () => resolve(Buffer.concat(chunks)))
-            })
-
-            body = buffer.toString()
-          }
-
-          const fetchRequest = new Request(url, {
-            method: request.method,
-            headers,
-            body
-          })
-
-          const fetchResponse = await app.fetch(fetchRequest)
-
-          response.statusCode = fetchResponse.status
-
-          fetchResponse.headers.forEach((value, key) => {
-            response.setHeader(key, value)
-          })
-
-          const responseBody = await fetchResponse.arrayBuffer()
-          response.end(Buffer.from(responseBody))
-        }
+        createNodeRequestHandler({
+          fetch: (request) => app.fetch(request),
+          isAllowedHost: (host) => isAllowedHost(host, listeningPort)
+        })
       )
 
       server.listen(0, '127.0.0.1', () => {

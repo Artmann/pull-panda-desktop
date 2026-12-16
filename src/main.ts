@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   powerMonitor,
   screen,
@@ -41,6 +42,10 @@ import {
 } from './main/ipc-arguments'
 import { installNavigationGuards } from './main/navigation-guard'
 import { needsSync, syncPriority } from './main/needs-sync'
+import {
+  installProcessErrorHandlers,
+  runStartup
+} from './main/process-errors'
 import { isSessionExpired, onSessionExpired } from './main/session-expiry'
 import {
   getCachedUserLogin,
@@ -107,6 +112,8 @@ import {
 let pendingBootstrap: Promise<BootstrapData> | null = null
 let mainWindow: BrowserWindow | null = null
 let isStartupComplete = false
+
+installProcessErrorHandlers()
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -734,11 +741,7 @@ function pauseSyncForExpiredSession(): void {
   mainWindow?.webContents.send(ipcChannels.AuthSessionExpired)
 }
 
-app.on('ready', async () => {
-  if (!hasSingleInstanceLock) {
-    return
-  }
-
+async function startApp(): Promise<void> {
   // macOS shows the dock icon from the app bundle in packaged builds, but
   // unpackaged dev builds need it set explicitly.
   if (developmentIconPath && process.platform === 'darwin') {
@@ -763,6 +766,21 @@ app.on('ready', async () => {
 
   startUsagePingScheduler()
   startProductAnalytics()
+}
+
+app.on('ready', () => {
+  if (!hasSingleInstanceLock) {
+    return
+  }
+
+  // runStartup handles its own errors, so the promise never rejects.
+  void runStartup({
+    onFailure: (message) => {
+      dialog.showErrorBox('Pull Panda could not start', message)
+      app.quit()
+    },
+    start: startApp
+  })
 })
 
 let staleSyncInFlight = false
