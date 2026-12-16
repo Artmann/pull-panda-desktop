@@ -2,7 +2,11 @@ import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import { useLocation } from 'react-router'
 
-import { getCheckRollup, type CheckRollup } from '@/app/components/check-rollup'
+import {
+  getCheckRollup,
+  getLatestChecks,
+  type CheckRollup
+} from '@/app/components/check-rollup'
 import { extractPullRequestId } from '@/app/commands/context'
 import { useAppSelector } from '@/app/store/hooks'
 import type { Check } from '@/types/pull-request-details'
@@ -40,7 +44,7 @@ function buildCheckRollups(checks: Check[]): Map<string, CheckRollup> {
   const rollups = new Map<string, CheckRollup>()
 
   for (const [pullRequestId, items] of byPullRequest) {
-    rollups.set(pullRequestId, getCheckRollup(items))
+    rollups.set(pullRequestId, getCheckRollup(getLatestChecks(items)))
   }
 
   return rollups
