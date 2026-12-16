@@ -3,7 +3,7 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getApiMainWindow } from '../main-window-ref'
-import { screenshotRoute } from './screenshot'
+import { sanitizeScreenshotFilename, screenshotRoute } from './screenshot'
 
 const fsMocks = vi.hoisted(() => ({
   existsSync: vi.fn(),
@@ -16,7 +16,8 @@ vi.mock('../main-window-ref', () => ({ getApiMainWindow: vi.fn() }))
 
 const getApiMainWindowMock = vi.mocked(getApiMainWindow)
 const pngBuffer = Buffer.from('png-bytes')
-const screenshotsDirectory = path.resolve('screenshots')
+// The electron stub reports '' as the app path.
+const screenshotsDirectory = 'screenshots'
 
 const makeWindow = () =>
   ({
@@ -93,5 +94,45 @@ describe('POST /', () => {
     expect(fsMocks.mkdirSync).toHaveBeenCalledWith(screenshotsDirectory, {
       recursive: true
     })
+  })
+})
+
+describe('POST / filename handling', () => {
+  it('keeps the screenshot inside the screenshots directory when the filename has a path', async () => {
+    getApiMainWindowMock.mockReturnValue(makeWindow())
+    fsMocks.existsSync.mockReturnValue(true)
+
+    const response = await postScreenshot(
+      JSON.stringify({ filename: '../../../.bashrc' })
+    )
+    const expectedPath = path.join(screenshotsDirectory, 'bashrc.png')
+
+    expect({ json: await response.json(), status: response.status }).toEqual({
+      json: { filename: 'bashrc.png', path: expectedPath, success: true },
+      status: 200
+    })
+    expect(fsMocks.writeFileSync).toHaveBeenCalledWith(expectedPath, pngBuffer)
+  })
+})
+
+describe('sanitizeScreenshotFilename', () => {
+  it.each([
+    ['custom.png', 'custom.png'],
+    ['custom', 'custom.png'],
+    ['custom.PNG', 'custom.png'],
+    ['custom.exe', 'custom.exe.png'],
+    ['../../etc/passwd', 'passwd.png'],
+    ['..\\..\\Windows\\evil.dll', 'evil.dll.png'],
+    ['C:\\Users\\x\\startup.bat', 'startup.bat.png'],
+    ['\\\\host\\share\\x.png', 'x.png'],
+    ['..', 'fallback.png'],
+    ['', 'fallback.png'],
+    ['a b?c.png', 'a-b-c.png'],
+    [42, 'fallback.png'],
+    [undefined, 'fallback.png']
+  ])('%j becomes %j', (requested, expected) => {
+    expect(sanitizeScreenshotFilename(requested, 'fallback.png')).toEqual(
+      expected
+    )
   })
 })
