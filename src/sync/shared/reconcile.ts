@@ -1,4 +1,4 @@
-import { and, eq, isNull, type SQL } from 'drizzle-orm'
+import { and, eq, type SQL } from 'drizzle-orm'
 import {
   type SQLiteColumn,
   type SQLiteTable,
@@ -21,16 +21,16 @@ interface ReconcileColumns {
 }
 
 interface ReconcileOptions<Table extends SQLiteTable & ReconcileColumns, Item> {
-  // The live rows this reconcile owns, expressed as the `where` conditions that
-  // select them (e.g. `eq(table.pullRequestId, id)`). The non-deleted filter is
-  // always added on top, so callers never repeat `isNull(table.deletedAt)`.
+  // The rows this reconcile owns, expressed as the `where` conditions that
+  // select them (e.g. `eq(table.pullRequestId, id)`). Soft-deleted rows are
+  // included so they can be revived; callers never filter on `deletedAt`.
   scope: ReadonlyArray<SQL>
   items: ReadonlyArray<Item>
   // The natural key shared by an incoming item and an existing row. When they
   // match, the existing row's id is reused so the upsert updates in place.
   keyOfItem: (item: Item) => string
   keyOfRow: (row: Table['$inferSelect']) => string
-  // `existingRow` is the live row the item matched, if any.
+  // `existingRow` is the row the item matched, if any (live or soft-deleted).
   build: (
     item: Item,
     existingId: string | undefined,
@@ -42,11 +42,33 @@ interface ReconcileOptions<Table extends SQLiteTable & ReconcileColumns, Item> {
   protectFromDelete?: (row: Table['$inferSelect']) => boolean
 }
 
+// Picks the row an incoming item should update for each key. A live row wins;
+// otherwise a soft-deleted row is revived so the same GitHub object keeps one
+// row instead of gaining a new one every time it comes back.
+const rowsByKey = <Row extends { deletedAt: unknown }>(
+  rows: ReadonlyArray<Row>,
+  keyOfRow: (row: Row) => string
+): Map<string, Row> => {
+  const result = new Map<string, Row>()
+
+  for (const row of rows) {
+    const key = keyOfRow(row)
+    const current = result.get(key)
+
+    if (!current || (current.deletedAt !== null && row.deletedAt === null)) {
+      result.set(key, row)
+    }
+  }
+
+  return result
+}
+
 // The single place the sync layer's fetch → reconcile → soft-delete dance lives.
-// Loads the live rows in `scope`, upserts every item (reusing the existing id
-// when an item's natural key already maps to one), then soft-deletes any live
-// row whose key is absent from the items. Returns the reconciled id for each
-// item so callers can drive follow-up work (reactions, thread links).
+// Loads the rows in `scope`, upserts every item (reusing the existing id when
+// an item's natural key already maps to a row, reviving it if it was
+// soft-deleted), then soft-deletes any live row whose key is absent from the
+// items. Returns the reconciled id for each item so callers can drive
+// follow-up work (reactions, thread links).
 export const reconcileBySoftDelete = <
   Table extends SQLiteTable & ReconcileColumns,
   Item
@@ -55,12 +77,15 @@ export const reconcileBySoftDelete = <
   table: Table,
   options: ReconcileOptions<Table, Item>
 ): Array<{ id: string; item: Item }> => {
-  const existing = db
+  type Row = Table['$inferSelect'] & { deletedAt: string | null }
+
+  const rows = db
     .select()
     .from(table)
-    .where(and(isNull(table.deletedAt), ...options.scope))
-    .all() as Array<Table['$inferSelect']>
+    .where(and(...options.scope))
+    .all() as Array<Row>
 
+  const matchByKey = rowsByKey<Row>(rows, options.keyOfRow)
   const syncedKeys = new Set<string>()
   const entries: Array<{ id: string; item: Item }> = []
 
@@ -68,7 +93,7 @@ export const reconcileBySoftDelete = <
     const key = options.keyOfItem(item)
     syncedKeys.add(key)
 
-    const existingRow = existing.find((row) => options.keyOfRow(row) === key)
+    const existingRow = matchByKey.get(key)
     const record = options.build(item, existingRow?.id, existingRow)
     const recordId = (record as { id: string }).id
 
@@ -91,10 +116,8 @@ export const reconcileBySoftDelete = <
     entries.push({ id: recordId, item })
   }
 
-  for (const row of existing) {
-    const key = options.keyOfRow(row)
-
-    if (syncedKeys.has(key)) {
+  for (const row of rows) {
+    if (row.deletedAt !== null || syncedKeys.has(options.keyOfRow(row))) {
       continue
     }
 

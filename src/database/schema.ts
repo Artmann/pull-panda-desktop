@@ -1,4 +1,10 @@
-import { sqliteTable, text, integer, index } from 'drizzle-orm/sqlite-core'
+import {
+  sqliteTable,
+  text,
+  integer,
+  index,
+  uniqueIndex
+} from 'drizzle-orm/sqlite-core'
 
 export const pullRequests = sqliteTable('pull_requests', {
   id: text('id').primaryKey(),
@@ -183,6 +189,7 @@ export const checks = sqliteTable(
     state: text('state'),
     conclusion: text('conclusion'),
     commitSha: text('commit_sha'),
+    checkSuiteId: integer('check_suite_id'),
     suiteName: text('suite_name'),
     durationInSeconds: integer('duration_in_seconds'),
 
@@ -196,7 +203,13 @@ export const checks = sqliteTable(
     syncedAt: text('synced_at').notNull(),
     deletedAt: text('deleted_at')
   },
-  (table) => [index('checks_pull_request_id_idx').on(table.pullRequestId)]
+  (table) => [
+    index('checks_pull_request_id_idx').on(table.pullRequestId),
+    uniqueIndex('checks_pull_request_id_github_id_idx').on(
+      table.pullRequestId,
+      table.gitHubId
+    )
+  ]
 )
 
 export type Check = typeof checks.$inferSelect

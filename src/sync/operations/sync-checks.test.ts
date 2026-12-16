@@ -1,6 +1,12 @@
 import { Effect, Layer, Option } from 'effect'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { eq } from 'drizzle-orm'
+
+import {
+  makeInMemoryDatabase,
+  type InMemoryDatabase
+} from '../../database/__test-helpers__/in-memory-database'
 import { checks, type Check } from '../../database/schema'
 import { Database } from '../services/database'
 import { EtagStore } from '../services/etag-store'
@@ -104,6 +110,8 @@ interface CheckRunPayload {
   completed_at: string | null
   details_url: string | null
   head_sha: string
+  app?: { name?: string }
+  check_suite?: { id: number }
 }
 
 interface RestPlan {
@@ -164,6 +172,7 @@ const seededCheck = (overrides: Partial<Check>): Check => ({
   state: 'completed',
   conclusion: 'success',
   commitSha: 'sha-existing',
+  checkSuiteId: null,
   suiteName: null,
   durationInSeconds: null,
   detailsUrl: null,
@@ -326,5 +335,77 @@ describe('syncChecks', () => {
 
     expect(dedupDeletes.length).toBeGreaterThanOrEqual(1)
     expect(keepDeletes.length).toEqual(0)
+  })
+})
+
+describe('syncChecks against a real database', () => {
+  let database: InMemoryDatabase
+
+  const realDatabaseLayer = () =>
+    Layer.succeed(Database, {
+      use: <A>(_operation: string, fn: (db: never) => A) =>
+        Effect.sync(() => fn(database as never))
+    })
+
+  const syncTwice = (checkRuns: ReadonlyArray<CheckRunPayload>) => {
+    const sync = Effect.provide(
+      syncChecks(params),
+      Layer.mergeAll(
+        realDatabaseLayer(),
+        makeRestLayer({ headSha: 'sha-abc', checkRuns: [checkRuns] }),
+        StubEtagStore
+      )
+    )
+
+    return Effect.runPromise(Effect.andThen(sync, sync))
+  }
+
+  const storedChecks = () =>
+    database
+      .select({
+        deletedAt: checks.deletedAt,
+        gitHubId: checks.gitHubId
+      })
+      .from(checks)
+      .where(eq(checks.pullRequestId, params.pullRequestId))
+      .orderBy(checks.gitHubId)
+      .all()
+
+  beforeEach(async () => {
+    database = await makeInMemoryDatabase()
+  })
+
+  it('keeps one row for a superseded re-run instead of adding one per sync', async () => {
+    await syncTwice([
+      buildCheckRun({
+        check_suite: { id: 10 },
+        completed_at: '2026-02-01T00:01:00Z',
+        id: 1,
+        name: 'lint'
+      }),
+      buildCheckRun({
+        check_suite: { id: 10 },
+        completed_at: '2026-02-02T00:01:00Z',
+        id: 2,
+        name: 'lint'
+      })
+    ])
+
+    expect(storedChecks()).toEqual([
+      { deletedAt: expect.any(String), gitHubId: '1' },
+      { deletedAt: null, gitHubId: '2' }
+    ])
+  })
+
+  it('keeps checks with the same name from different suites', async () => {
+    await syncTwice([
+      buildCheckRun({ check_suite: { id: 10 }, id: 1, name: 'build' }),
+      buildCheckRun({ check_suite: { id: 20 }, id: 2, name: 'build' })
+    ])
+
+    expect(storedChecks()).toEqual([
+      { deletedAt: null, gitHubId: '1' },
+      { deletedAt: null, gitHubId: '2' }
+    ])
   })
 })
