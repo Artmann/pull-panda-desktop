@@ -68,6 +68,14 @@ export class DatabaseQueryError extends Data.TaggedError('DatabaseQueryError')<{
   readonly cause: unknown
 }> {}
 
+// GitHub rejected the token (HTTP 401): it was revoked, expired or lost its
+// authorization. Retrying won't help; the user has to sign in again.
+export class UnauthenticatedError extends Data.TaggedError(
+  'UnauthenticatedError'
+)<{
+  readonly message: string
+}> {}
+
 export class SyncProbeFailedError extends Data.TaggedError(
   'SyncProbeFailedError'
 )<{
@@ -108,6 +116,7 @@ export type GitHubTransportError =
   | GraphQLError
   | SchemaDecodeError
   | MissingTokenError
+  | UnauthenticatedError
 
 type DatabaseError = DatabaseNotInitializedError | DatabaseQueryError
 

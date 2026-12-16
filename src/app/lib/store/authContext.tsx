@@ -35,7 +35,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [pollInterval, setPollInterval] = useState<number>(5)
   const [isNewSignIn, setIsNewSignIn] = useState(false)
 
-  // Check for existing auth on mount
+  // Check for existing auth on mount, and go back to sign-in whenever GitHub
+  // later rejects the stored token (revoked or expired).
   useEffect(() => {
     const checkAuth = async () => {
       try {
@@ -51,6 +52,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     checkAuth()
+
+    return window.auth.onSessionExpired(() => {
+      setUser(null)
+      setStatus('idle')
+      setError('Your GitHub session has expired. Sign in again to continue.')
+    })
   }, [])
 
   // Poll for token when we have a device code

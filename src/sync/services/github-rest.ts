@@ -11,8 +11,10 @@ import {
   PrimaryRateLimitError,
   SchemaDecodeError,
   SecondaryRateLimitError,
+  UnauthenticatedError,
   type GitHubTransportError
 } from '../errors'
+import { reportSessionExpired } from '../../main/session-expiry'
 import { retryTransport } from '../retry'
 import type { ETagEntry, ETagKey } from '../schemas/domain'
 import { EtagStore } from './etag-store'
@@ -104,6 +106,10 @@ function classifyRequestError(
 
   if (rateLimitError) {
     return rateLimitError
+  }
+
+  if (error.status === 401) {
+    return new UnauthenticatedError({ message: error.message })
   }
 
   if (error.status === 404) {
@@ -285,6 +291,9 @@ export const GitHubRestLive: Layer.Layer<
         })
 
         return retryTransport(broker.withSlot('rest', performRequest)).pipe(
+          Effect.tapErrorTag('UnauthenticatedError', () =>
+            Effect.sync(reportSessionExpired)
+          ),
           Effect.withSpan(`github.rest ${route}`, {
             kind: 'client',
             attributes: { 'github.api': 'rest', 'http.route': route }

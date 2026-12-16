@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 
+import { reportSessionExpired, resetSessionExpired } from '../../session-expiry'
 import { AuthStore } from '../../services/auth-store'
 import { GitHubAuth } from '../../services/github-auth'
 
@@ -29,6 +30,8 @@ export const pollForTokenOperation = (input: {
 
     yield* store.save(token.accessToken)
 
+    resetSessionExpired()
+
     return { success: true } as const
   })
 
@@ -53,6 +56,14 @@ export const getCurrentUser = Effect.gen(function* () {
   const user = yield* Effect.either(auth.getAuthenticatedUser(token))
 
   if (user._tag === 'Left') {
+    if (user.left.status === 401) {
+      reportSessionExpired()
+    } else {
+      yield* Effect.logWarning(
+        `Could not load the signed-in user: ${user.left.message}`
+      )
+    }
+
     return null
   }
 

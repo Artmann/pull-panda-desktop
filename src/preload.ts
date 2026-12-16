@@ -156,7 +156,19 @@ const authApi = {
     ipcRenderer.invoke(ipcChannels.AuthOpenUrl, url),
 
   getUser: (): Promise<GitHubUser | null> =>
-    ipcRenderer.invoke(ipcChannels.AuthGetUser)
+    ipcRenderer.invoke(ipcChannels.AuthGetUser),
+
+  // Fires when GitHub rejects the stored token, so the app can ask the user
+  // to sign in again.
+  onSessionExpired: (callback: () => void): (() => void) => {
+    const handler = () => callback()
+
+    ipcRenderer.on(ipcChannels.AuthSessionExpired, handler)
+
+    return () => {
+      ipcRenderer.removeListener(ipcChannels.AuthSessionExpired, handler)
+    }
+  }
 }
 
 contextBridge.exposeInMainWorld('electron', electronApi)

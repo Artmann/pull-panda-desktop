@@ -38,6 +38,10 @@ import {
 import { installNavigationGuards } from './main/navigation-guard'
 import { needsSync, syncPriority } from './main/needs-sync'
 import {
+  isSessionExpired,
+  onSessionExpired
+} from './main/session-expiry'
+import {
   getCachedUserLogin,
   sendPullRequestResourceEvents,
   setCachedUserLogin
@@ -174,7 +178,15 @@ function setupIpcHandlers(): void {
     (_event, deviceCode: string, interval: number) => {
       const runtime = getAppRuntime()
 
-      return runtime.runPromise(pollForTokenOperation({ deviceCode, interval }))
+      return runtime
+        .runPromise(pollForTokenOperation({ deviceCode, interval }))
+        .then((result) => {
+          startSyncing(runtime).catch((error) => {
+            console.error('Failed to resume sync after sign-in:', error)
+          })
+
+          return result
+        })
     }
   )
 
@@ -629,15 +641,7 @@ async function initializeServices(): Promise<
 async function startBackgroundSync(
   runtime: ReturnType<typeof initializeAppRuntime>
 ): Promise<void> {
-  await runtime.runPromise(
-    Effect.flatMap(BackgroundSyncer, (syncer) => syncer.start).pipe(
-      Effect.catchAll((error) => {
-        console.error('Failed to start background syncer:', error)
-
-        return Effect.void
-      })
-    )
-  )
+  onSessionExpired(pauseSyncForExpiredSession)
 
   setManualSyncHandler(() => {
     showNextListSyncTask = true
@@ -652,7 +656,60 @@ async function startBackgroundSync(
     listSyncScheduler.requestSync()
   })
 
+  // A token GitHub already rejected would only produce failing requests.
+  if (!isSessionExpired()) {
+    await startSyncing(runtime)
+  }
+}
+
+// Starts the background syncer and the list sync scheduler. Safe to call when
+// they are already running, e.g. after signing in again.
+async function startSyncing(
+  runtime: ReturnType<typeof initializeAppRuntime>
+): Promise<void> {
+  await runtime.runPromise(
+    Effect.flatMap(BackgroundSyncer, (syncer) => syncer.start).pipe(
+      Effect.catchTag('SyncerAlreadyRunningError', () => Effect.void),
+      Effect.catchAll((error) => {
+        console.error('Failed to start background syncer:', error)
+
+        return Effect.void
+      })
+    )
+  )
+
   listSyncScheduler.start()
+}
+
+// Stops the background syncer. Stopping one that isn't running is fine.
+function stopBackgroundSyncer(
+  runtime: ReturnType<typeof initializeAppRuntime>
+): Promise<void> {
+  return runtime.runPromise(
+    Effect.flatMap(BackgroundSyncer, (syncer) => syncer.stop).pipe(
+      Effect.catchAll(() => Effect.void)
+    )
+  )
+}
+
+// GitHub rejected the stored token, so every sync request would fail the same
+// way. Stop syncing and send the renderer back to sign-in. The token stays on
+// disk; signing in again replaces it and restarts syncing.
+function pauseSyncForExpiredSession(): void {
+  console.warn('GitHub rejected the stored token. Pausing sync until sign-in.')
+
+  listSyncScheduler.stop()
+  setCachedUserLogin(undefined)
+
+  const runtime = tryGetAppRuntime()
+
+  if (runtime) {
+    stopBackgroundSyncer(runtime).catch((error) => {
+      console.error('Failed to stop background syncer:', error)
+    })
+  }
+
+  mainWindow?.webContents.send(ipcChannels.AuthSessionExpired)
 }
 
 app.on('ready', async () => {
@@ -878,12 +935,7 @@ app.on('before-quit', (event) => {
     return
   }
 
-  runtime
-    .runPromise(
-      Effect.flatMap(BackgroundSyncer, (syncer) => syncer.stop).pipe(
-        Effect.catchAll(() => Effect.void)
-      )
-    )
+  stopBackgroundSyncer(runtime)
     .catch((error) => {
       console.error('Failed to stop background syncer:', error)
     })

@@ -5,7 +5,13 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppLayer } from '../../sync/layer'
 import { getAppRuntime } from '../../sync/runtime'
 import type { TraceContext } from '../../telemetry/types'
-import { errorToHttp, ValidationError, type RouteError } from './errors'
+import { reportSessionExpired } from '../session-expiry'
+import {
+  errorToHttp,
+  isTokenRejected,
+  ValidationError,
+  type RouteError
+} from './errors'
 import type { Layer } from 'effect'
 
 export type AppServices = Layer.Layer.Success<AppLayer>
@@ -53,6 +59,10 @@ export const effectHandler =
 
         if (Option.isSome(failure)) {
           const { body, status } = errorToHttp(failure.value)
+
+          if (isTokenRejected(failure.value)) {
+            reportSessionExpired()
+          }
 
           return context.json(body, status as ContentfulStatusCode)
         }
