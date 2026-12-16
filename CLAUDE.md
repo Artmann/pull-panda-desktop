@@ -193,6 +193,10 @@ src/
 - After modifying the schema, run `yarn drizzle-kit generate` to create a new
   migration.
 - To reset the database, delete `pull-panda.db` and restart the app.
+- In development the database and telemetry database live in the project root,
+  and everything else that goes in `userData` (token, API port and secret,
+  connected repositories) lives in a separate `Pull Panda Dev` folder, so dev
+  never touches the installed app's data and both can run at once.
 
 ## Security
 

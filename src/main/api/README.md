@@ -10,7 +10,9 @@ generated per launch and handed to the renderer over IPC
 (`window.electron.getApiConnection()`). The server also rejects any `Host` other
 than `127.0.0.1:<port>` or `localhost:<port>`, and CORS only allows the
 renderer's origin. In dev builds the port and secret are written to `api-port`
-and `api-secret` in the `userData` folder so scripts can call the API, e.g.
+and `api-secret` in the dev `userData` folder (`Pull Panda Dev` in the OS
+app-data folder, e.g. `%APPDATA%\Pull Panda Dev`) so scripts can call the API,
+e.g.
 `curl -H "Authorization: Bearer $(cat api-secret)" http://127.0.0.1:$(cat api-port)/api/health`.
 
 This document explains how to add a new endpoint and what's expected of it. For
