@@ -8,21 +8,25 @@ import { useAuth } from '@/app/lib/store/authContext'
 
 export function SignInPage() {
   const {
+    browserOpenFailed,
+    error,
+    isCodeExpired,
+    openVerificationUrl,
+    startLogin,
     status,
     userCode,
-    verificationUri,
-    error,
-    startLogin,
-    openVerificationUrl
+    verificationUri
   } = useAuth()
 
   const isLoading = status === 'requesting'
   const isPolling = status === 'polling' && userCode && verificationUri
+  const signInLabel = isCodeExpired ? 'Get a new code' : 'Sign in with GitHub'
 
   return (
     <div className="w-full h-full flex flex-col justify-center items-center p-8">
       {isPolling ? (
         <DeviceCodeCard
+          browserOpenFailed={browserOpenFailed}
           userCode={userCode}
           verificationUri={verificationUri}
           onOpenUrl={openVerificationUrl}
@@ -47,7 +51,9 @@ export function SignInPage() {
             {error && (
               <Alert variant="destructive">
                 <AlertCircleIcon />
-                <AlertTitle>Sign in failed</AlertTitle>
+                <AlertTitle>
+                  {isCodeExpired ? 'Sign-in code expired' : 'Sign in failed'}
+                </AlertTitle>
                 <AlertDescription>
                   <div>{error}</div>
                 </AlertDescription>
@@ -66,7 +72,7 @@ export function SignInPage() {
                 ) : (
                   <Github className="h-5 w-5" />
                 )}
-                {isLoading ? 'Connecting...' : 'Sign in with GitHub'}
+                {isLoading ? 'Connecting...' : signInLabel}
               </Button>
             </div>
           </div>

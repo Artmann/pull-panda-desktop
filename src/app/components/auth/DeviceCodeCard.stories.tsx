@@ -24,3 +24,10 @@ export const Default: Story = {
     onOpenUrl: noop
   }
 }
+
+export const BrowserOpenFailed: Story = {
+  args: {
+    ...Default.args,
+    browserOpenFailed: true
+  }
+}
