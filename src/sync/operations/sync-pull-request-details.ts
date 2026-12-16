@@ -82,12 +82,30 @@ const buildOperations = (
   ]
 }
 
-const isNotFoundCause = (cause: unknown): boolean => {
-  if (!cause || typeof cause !== 'object') {
+// Operations that read the pull request itself or one of its own lists. A 404
+// from one of these means the pull request (or its repository) is gone. A 404
+// from anything else, such as the reactions of a comment that was just
+// deleted, is about that child resource only.
+const pullRequestScopedOperations = new Set([
+  'commits',
+  'files',
+  'issue_comments',
+  'pr-head-sha',
+  'review_comments',
+  'reviews'
+])
+
+const isPullRequestNotFound = (error: SyncError): boolean => {
+  if (error._tag !== 'SyncDetailFailedError') {
     return false
   }
 
-  return (cause as { _tag?: string })._tag === 'NotFoundError'
+  const cause = error.cause as { _tag?: string } | null
+
+  return (
+    pullRequestScopedOperations.has(error.operation) &&
+    cause?._tag === 'NotFoundError'
+  )
 }
 
 // Exported for tests so they can inject a fixed list of named operations and
@@ -134,15 +152,7 @@ export const runDetailsWithOperations = (
 
       const error = outcome.left
 
-      if (error._tag === 'NotFoundError') {
-        notFound = true
-        break
-      }
-
-      if (
-        error._tag === 'SyncDetailFailedError' &&
-        isNotFoundCause(error.cause)
-      ) {
+      if (isPullRequestNotFound(error)) {
         notFound = true
         break
       }
