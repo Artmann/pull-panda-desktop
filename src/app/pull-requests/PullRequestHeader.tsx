@@ -4,6 +4,7 @@ import invariant from 'tiny-invariant'
 
 import { getLatestChecks } from '@/app/components/check-rollup'
 import { useAppSelector } from '@/app/store/hooks'
+import { pendingEditKeys } from '@/app/store/pending-edits'
 import { PullRequest } from '@/types/pull-request'
 
 import {
@@ -100,6 +101,7 @@ function InlineEditableTitle({
     pullRequest,
     initialDraft: pullRequest.title,
     errorMessage: 'Failed to update title',
+    serialKey: pendingEditKeys.pullRequestTitle(pullRequest.id),
     buildSave: (nextValue) => {
       const trimmed = nextValue.trim()
 

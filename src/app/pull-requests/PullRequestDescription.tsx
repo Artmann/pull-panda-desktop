@@ -22,15 +22,13 @@ import {
 import { Textarea } from '@/app/components/ui/textarea'
 import { updatePullRequest } from '@/app/lib/api'
 import { copyToClipboard } from '@/app/lib/clipboard'
-import { pendingFields } from '@/app/lib/mutations/pending-fields'
-import { runSerialMutation } from '@/app/lib/mutations/run-serial-mutation'
 import { toggleTaskListItem } from '@/app/lib/task-list'
 import { draftsActions, getDraftKeyForComment } from '@/app/store/drafts-slice'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
 import { pendingEditKeys } from '@/app/store/pending-edits'
-import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import type { PullRequest } from '@/types/pull-request'
 
+import { runPullRequestMutation } from './run-pull-request-mutation'
 import { useInlineEditField } from './use-inline-edit-field'
 
 /**
@@ -57,6 +55,7 @@ export function PullRequestDescription({
     pullRequest,
     initialDraft: pullRequest.body ?? '',
     errorMessage: 'Failed to update description',
+    serialKey: pendingEditKeys.pullRequestBody(pullRequest.id),
     buildSave: (nextBody) => {
       if (nextBody === (pullRequest.body ?? '')) {
         return null
@@ -90,15 +89,11 @@ export function PullRequestDescription({
       return
     }
 
-    runSerialMutation({
-      commit: (updated) => dispatch(pullRequestsActions.upsertItem(updated)),
+    runPullRequestMutation({
+      changes: { body: nextBody },
+      dispatch,
       errorMessage: 'Could not update the task list in the description.',
-      key: pendingEditKeys.pullRequestBody(pullRequest.id),
-      optimistic: () =>
-        dispatch(
-          pullRequestsActions.upsertItem({ ...pullRequest, body: nextBody })
-        ),
-      pendingFields: [pendingFields.pullRequest(pullRequest.id, 'body')],
+      pullRequest,
       request: () =>
         updatePullRequest({
           body: nextBody,
@@ -107,7 +102,7 @@ export function PullRequestDescription({
           pullRequestId: pullRequest.id,
           repo: pullRequest.repositoryName
         }),
-      rollback: () => dispatch(pullRequestsActions.upsertItem(pullRequest))
+      serialKey: pendingEditKeys.pullRequestBody(pullRequest.id)
     })
   }
 

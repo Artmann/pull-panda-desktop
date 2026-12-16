@@ -13,7 +13,9 @@ import type { RootState } from '.'
 export const pendingEditKeys = {
   commentBody: (commentId: string) => `comment-body:${commentId}`,
   pullRequestBody: (pullRequestId: string) =>
-    `pull-request-body:${pullRequestId}`
+    `pull-request-body:${pullRequestId}`,
+  pullRequestTitle: (pullRequestId: string) =>
+    `pull-request-title:${pullRequestId}`
 }
 
 /**

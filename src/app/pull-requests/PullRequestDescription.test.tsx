@@ -87,4 +87,41 @@ describe('PullRequestDescription', () => {
       screen.getByRole('button', { name: 'Add description' })
     ).toBeDefined()
   })
+
+  it('waits for a checkbox toggle to land before saving an edit', async () => {
+    let resolveToggle: () => void = () => undefined
+
+    vi.mocked(updatePullRequest).mockImplementationOnce(
+      (request) =>
+        new Promise((resolve) => {
+          resolveToggle = () =>
+            resolve(createPullRequest({ body: request.body ?? null }))
+        })
+    )
+
+    const store = renderDescription('- [ ] Ship it')
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mark task as/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit description' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), {
+      target: { value: '- [x] Ship it today' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(vi.mocked(updatePullRequest).mock.calls.length).toEqual(1)
+
+    resolveToggle()
+    await vi.waitFor(() =>
+      expect(vi.mocked(updatePullRequest).mock.calls.length).toEqual(2)
+    )
+
+    await vi.waitFor(() =>
+      expect(store.getState().pullRequests.items[0].body).toEqual(
+        '- [x] Ship it today'
+      )
+    )
+    expect(
+      vi.mocked(updatePullRequest).mock.calls.map(([request]) => request.body)
+    ).toEqual(['- [x] Ship it', '- [x] Ship it today'])
+  })
 })

@@ -3,6 +3,7 @@ import {
   type PendingField
 } from '@/app/lib/mutations/pending-fields'
 import { runOptimisticMutation } from '@/app/lib/mutations/run-optimistic-mutation'
+import { runSerialMutation } from '@/app/lib/mutations/run-serial-mutation'
 import type { AppDispatch } from '@/app/store'
 import { pullRequestsActions } from '@/app/store/pull-requests-slice'
 import type { PullRequest } from '@/types/pull-request'
@@ -29,6 +30,10 @@ export interface PullRequestMutation {
   // The pull request as it was before the change.
   pullRequest: PullRequest
   request: () => Promise<PullRequest>
+  // Edits that overwrite the same field, like typing a description and
+  // ticking one of its checkboxes, share a key so they are sent in order and
+  // only the last response is committed. See `runSerialMutation`.
+  serialKey?: string
 }
 
 /**
@@ -45,13 +50,14 @@ export function runPullRequestMutation({
   onOptimistic,
   onRollback,
   pullRequest,
-  request
+  request,
+  serialKey
 }: PullRequestMutation): void {
   const changedFields = Object.keys(changes) as PullRequestField[]
   const committedFields = withDerivedFields(changedFields)
   const id = pullRequest.id
 
-  runOptimisticMutation({
+  const mutation = {
     optimistic: () => {
       dispatch(pullRequestsActions.patchPullRequest({ changes, id }))
       onOptimistic?.()
@@ -60,7 +66,7 @@ export function runPullRequestMutation({
       (field): PendingField => pendingFields.pullRequest(id, field)
     ),
     request,
-    commit: (updated) => {
+    commit: (updated: PullRequest) => {
       dispatch(
         pullRequestsActions.patchPullRequest({
           changes: pick(updated, committedFields),
@@ -79,7 +85,13 @@ export function runPullRequestMutation({
       onRollback?.()
     },
     errorMessage
-  })
+  }
+
+  if (serialKey) {
+    runSerialMutation({ ...mutation, key: serialKey })
+  } else {
+    runOptimisticMutation(mutation)
+  }
 }
 
 function pick(
